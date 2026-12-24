@@ -35,7 +35,7 @@
     <header class="topbar">
       <button class="mobile-menu" id="mobile-menu" aria-expanded="false" aria-controls="sidebar" aria-label="메뉴 열기">☰</button>
       <div class="breadcrumbs"><span>데이터 활용 워크스페이스</span><span class="breadcrumb-divider">/</span><strong id="current-page">데이터 업로드</strong></div>
-      <div class="topbar-right"><span class="environment"><span class="status-dot"></span> 시연 환경</span><button class="text-button top-help" id="top-help">도움말 <span aria-hidden="true">↗</span></button></div>
+      <div class="topbar-right"><span class="environment"><span class="status-dot"></span> 공개 환경</span><button class="text-button top-help" id="top-help">도움말 <span aria-hidden="true">↗</span></button></div>
     </header>
     <main id="content" tabindex="-1"></main>
     <footer class="footer"><span>Easy Data Analysis</span><span>공개 시연 환경 · 실제 사내자료 사용 금지</span></footer>
@@ -44,8 +44,8 @@
 <dialog id="help-dialog">
   <div class="dialog-head"><h2>이용 안내</h2><button class="icon-button" id="help-close" aria-label="닫기">×</button></div>
   <p>파일을 올리거나 샘플 데이터로 분석을 시작하세요.</p>
-  <ol><li>파일을 끌어다 놓거나 샘플을 선택합니다.</li><li>데이터를 확인하고 분석 목적을 고릅니다. AI 모델은 직접 선택할 수도 있습니다.</li><li>워크플로우를 확인합니다. 샘플 데이터로 시연을 실행하면 모의 결과가 표시됩니다.</li></ol>
-  <div class="notice">이 사이트는 공개 프로토타입입니다. 실제 사내자료, 개인정보, 인증정보는 사용하지 마세요. 파일은 브라우저에서만 선택·확인하며 모델 학습과 결과는 시연용입니다.</div>
+  <ol><li>첫 행에 열 이름이 있는 CSV를 선택하세요.</li><li>데이터 확인에서 분석 실행을 누르면 전체 행의 통계가 표시됩니다.</li><li>숫자 열이 두 개 이상이면 두 열을 골라 관계를 확인하세요.</li></ol>
+  <div class="notice">이 사이트는 공개 프로토타입입니다. 실제 사내자료, 개인정보, 인증정보는 사용하지 마세요. CSV 통계는 브라우저에서 계산합니다. 샘플의 모델 실행은 시연용입니다.</div>
   <button class="primary-button" id="help-done">확인</button>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
