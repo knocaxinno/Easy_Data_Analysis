@@ -96,7 +96,14 @@ dialog{width:min(520px,calc(100vw - 34px));border:1px solid #bccacf;border-radiu
 .security-reminder{font-size:12px;color:#6e7e84;margin-top:24px;line-height:1.65}
 .current-selection{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:16px 21px;background:white;border:1px solid var(--line);border-left:4px solid var(--teal);margin-bottom:18px;min-height:76px}
 .current-selection small{display:block;color:var(--muted);font-size:12px;margin-bottom:2px}.current-selection strong{display:block;font-size:17px;overflow-wrap:anywhere}
-.simple-data-grid{grid-template-columns:1fr 1fr}.simple-data-grid .dropzone{min-height:168px}.sample-empty{color:var(--muted);padding:5px 22px 25px}
+.simple-data-grid{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}
+.simple-data-grid .upload-panel{border-top:4px solid var(--teal)}
+.simple-data-grid .dropzone{min-height:230px}
+.purpose-panel{margin-top:18px;padding:22px}
+.purpose-panel p{color:var(--muted);font-size:14px;margin:6px 0 16px}
+.purpose-options{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.purpose-options .secondary-button{justify-content:space-between;min-width:170px}
+@media(max-width:700px){.purpose-options .secondary-button{width:100%}}.sample-empty{color:var(--muted);padding:5px 22px 25px}
 .file-selected{margin-bottom:12px}.preview-details{margin:12px 0 18px}.preview-details summary{padding:16px 20px;cursor:pointer;font-weight:650;list-style-position:inside}.preview-details summary:hover{background:#f8faf9}.preview-details[open] summary{margin-bottom:10px}.small-muted{font-size:12px;color:var(--muted);font-weight:400}
 .next-panel{margin-top:18px;padding:24px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:3px solid var(--teal)}.next-panel h2{font-size:18px}.next-panel p{color:var(--muted);font-size:14px;margin-top:6px}.next-panel label{font-size:13px;color:var(--muted);margin-right:8px;display:inline-block;margin-top:8px}.next-panel select{border:1px solid #b7c7cb;background:#fff;padding:8px 12px;color:var(--ink);min-height:40px}
 .plain-note{color:var(--muted);font-size:13px;margin:16px 0;line-height:1.65}
