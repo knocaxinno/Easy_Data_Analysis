@@ -1,6 +1,6 @@
 'use strict';
 const content = document.querySelector('#content');
-const pages = {home:'데이터 업로드',analysis:'데이터 확인',models:'AI 모델 둘러보기',workflow:'워크플로우',results:'분석 결과'};
+const pages = {home:'데이터',models:'AI 모델 둘러보기',workflow:'워크플로우',results:'분석 결과'};
 const modelList = [
   {id:'rf',name:'Random Forest',type:'머신러닝',task:'예측·분류',input:'정형데이터',desc:'여러 결정 트리를 결합하여 수치 예측 또는 분류를 수행하는 모델',why:'정형 데이터의 기본 비교 모델로 사용하기 좋습니다.',mode:'학습',support:'후속 구현 대상'},
   {id:'xgb',name:'XGBoost',type:'머신러닝',task:'예측·분류',input:'정형데이터',desc:'트리 기반 부스팅을 이용한 수치 예측 및 분류',why:'여러 변수 간 비선형 관계를 탐색하는 데 활용할 수 있습니다.',mode:'학습',support:'후속 구현 대상'},
@@ -45,17 +45,14 @@ function matchingTasks(d,id){
   return (d.tasks||[]).filter(t=>taskDefs[t]?.models.includes(id));
 }
 function stepLine(page){
- const steps=[['home','데이터 업로드'],['analysis','데이터 확인'],['workflow','워크플로우'],['results','결과 확인']];
+ const steps=isCsv(state.dataset)?[['home','데이터'],['results','결과 확인']]:[['home','데이터'],['workflow','워크플로우'],['results','결과 확인']];
  return '<nav class="step-line" aria-label="분석 진행 순서">'+steps.map(([id,label],i)=>'<span class="step-part '+(page===id?'current':'')+'" '+(page===id?'aria-current="step"':'')+'><span class="step-index">'+(i+1)+'</span>'+label+'</span>'+(i<steps.length-1?'<span class="step-divider" aria-hidden="true">›</span>':'')).join('')+'</nav>';
 }
 function uploadView(){
- const active=state.dataset||state.model;
- const label=state.dataset?.file||model(state.model)?.name;
- const resume=active?'<div class="current-selection"><span><small>진행 중인 분석</small><strong>'+esc(label)+'</strong></span>'+button('계속하기 '+arrow,'go-analysis','secondary')+'</div>':'';
- return '<div class="guided-page">'+header('분석할 데이터를 올려주세요',active?'새 파일이나 샘플을 선택하면 기존 분석을 새로 시작합니다.':'파일을 선택하거나 샘플 데이터로 분석을 체험하세요.')+resume+
-  '<div class="home-grid simple-data-grid">'+uploadPanel()+samplesPanel(false)+'</div>'+
-  '<p class="security-reminder">공개 시연 환경입니다. 실제 사내자료와 개인정보는 사용하지 마세요.</p>'+
-  '<section class="simple-steps"><h2>분석 순서</h2>'+stepLine('home')+'</section></div>';
+ const selected=model(state.model);
+ return '<div class="guided-page">'+header('분석할 데이터를 선택하세요',selected?'선택한 모델과 함께 사용할 파일이나 샘플을 선택하세요.':'파일을 올리거나 샘플을 선택하면 여기에서 내용을 바로 확인할 수 있습니다.')+
+  selectionBar()+'<div class="home-grid simple-data-grid">'+uploadPanel()+samplesPanel()+'</div>'+
+  '<p class="security-reminder">공개 시연 환경입니다. 실제 사내자료와 개인정보는 사용하지 마세요.</p></div>';
 }
 function samplesPanel(filterByModel=true){
  const compatible=filterByModel&&state.model?sampleDefs.filter(d=>matchingTasks(d,state.model).length):sampleDefs;
@@ -69,7 +66,7 @@ function selectionBar(){
 function profileRows(d){const values=d.rows||[],columns=d.cols||[];const missing=values.reduce((sum,row)=>sum+columns.filter((_,i)=>String(row[i]??'').trim()==='').length,0);return [['파일 형식',d.ext.toUpperCase()],[d.truncated?'확인한 행':'데이터 행',values.length?values.length.toLocaleString():'확인 전'],['컬럼 수',columns.length?columns.length:'확인 전'],['결측값',columns.length?missing.toLocaleString():'확인 전']];}
 function dataPreview(d){
  if(!d.cols?.length)return '<p class="plain-note">이 형식은 파일 선택까지만 지원합니다. 파일 내용 분석은 후속 구현 대상입니다.</p>';
- return '<details class="preview-details panel"><summary>데이터 미리보기 <span class="small-muted">('+d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열'+(d.truncated?' · 일부 확인':'')+')</span></summary><div class="profile-grid">'+profileRows(d).map(v=>'<div class="profile-stat"><p>'+v[0]+'</p><strong>'+v[1]+'</strong></div>').join('')+'</div><div class="table-wrap"><table><thead><tr>'+d.cols.map(c=>'<th scope="col">'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+d.rows.slice(0,5).map(r=>'<tr>'+d.cols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';
+ return '<details open class="preview-details panel"><summary>데이터 미리보기 <span class="small-muted">('+d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열'+(d.truncated?' · 일부 확인':'')+')</span></summary><div class="profile-grid">'+profileRows(d).map(v=>'<div class="profile-stat"><p>'+v[0]+'</p><strong>'+v[1]+'</strong></div>').join('')+'</div><div class="table-wrap"><table><thead><tr>'+d.cols.map(c=>'<th scope="col">'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+d.rows.slice(0,5).map(r=>'<tr>'+d.cols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';
 }
 function purposePanel(d){
  if(!d.tasks.length)return '<div class="notice">분석 목적을 추천할 수 없습니다. 숫자가 포함된 CSV 파일이나 샘플 데이터를 선택해 주세요.</div>';
@@ -79,17 +76,16 @@ function purposePanel(d){
 }
 function analysis(){
  const d=state.dataset,m=model(state.model);
- if(!d&&!m)return uploadView();
- if(!d)return '<div class="guided-page">'+header('데이터 업로드','선택한 모델과 함께 사용할 파일이나 샘플을 선택하세요.')+selectionBar()+'<div class="home-grid simple-data-grid">'+uploadPanel()+samplesPanel()+'</div></div>';
+ if(!d)return uploadView();
  const tasks=matchingTasks(d,state.model),valid=tasks.includes(state.task);
- return '<div class="guided-page">'+stepLine('analysis')+header('선택한 데이터 확인','파일 정보를 확인하고 다음 단계로 진행하세요.')+selectionBar()+
-  '<section class="panel file-selected"><div class="analysis-head"><div class="file-summary"><span class="sample-icon" aria-hidden="true">'+esc(d.ext.toUpperCase().slice(0,4))+'</span><div><span class="filename">'+esc(d.file)+'</span><small>'+(d.sample?'가상 샘플 데이터':'PC에서 선택한 파일 · '+esc(d.size))+'</small></div></div>'+button('파일 변경','reset-data','secondary')+'</div></section>'+
-  dataPreview(d)+
-  (isCsv(d)?'<section class="panel next-panel"><div><h2>CSV 데이터 분석</h2><p>전체 행을 사용해 열별 통계와 결측값을 계산합니다.</p></div>'+button('분석 실행 '+arrow,'run-csv')+'</section>':
+ return '<div class="guided-page data-ready"><div class="page-heading"><h1>분석 데이터</h1></div>'+selectionBar()+
+  '<section class="panel file-selected"><div class="analysis-head"><div class="file-summary"><span class="sample-icon" aria-hidden="true">'+esc(d.ext.toUpperCase().slice(0,4))+'</span><div><span class="filename">'+esc(d.file)+'</span><small>'+(d.sample?'가상 샘플 데이터':'PC에서 선택한 파일 · '+esc(d.size))+'</small></div></div>'+button('데이터 변경','reset-data','secondary')+'</div></section>'+
+  (isCsv(d)?'<section class="panel next-panel"><div><h2>CSV 데이터 분석</h2><p>전체 행의 열별 통계와 빈칸 수를 계산합니다.</p></div>'+button('분석 실행 '+arrow,'run-csv')+'</section>':
    !m?purposePanel(d):
    !valid?'<section class="panel next-panel"><div><h2>모델과 데이터 확인</h2><p>현재 모델과 데이터 조합을 확인하기 어렵습니다. 다른 모델 또는 데이터를 선택해 주세요.</p></div>'+button('모델 다시 선택 '+arrow,'suggest-models')+'</section>':
    '<section class="panel next-panel"><div><h2>분석을 준비했습니다</h2>'+ (tasks.length>1?'<label for="analysis-task">분석 목적</label><select id="analysis-task" aria-label="분석 목적">'+tasks.map(t=>'<option value="'+t+'" '+(state.task===t?'selected':'')+'>'+taskDefs[t].name+'</option>').join('')+'</select>':'<p>'+esc(taskDefs[state.task]?.name||m.task)+'</p>')+'</div>'+button('워크플로우 확인 '+arrow,'go-workflow')+'</section>')+
-  '<p class="security-reminder">CSV는 브라우저에서 직접 계산합니다. 샘플의 AI 실행 결과는 모의 예시입니다.</p></div>';
+  dataPreview(d)+
+  '<p class="security-reminder">'+(isCsv(d)?'파일은 이 브라우저에서만 처리합니다.':'AI 모델 실행은 샘플을 사용하는 모의 시연입니다.')+'</p></div>';
 }
 function filteredModels(){
  const q=state.query.trim().toLowerCase();
@@ -97,10 +93,10 @@ function filteredModels(){
 }
 function library(){
  if(isCsv(state.dataset))return header('AI 모델 둘러보기','현재 CSV의 통계와 상관관계는 모델 없이 계산할 수 있습니다.')+
-  '<div class="panel purpose-panel"><h2>'+esc(state.dataset.file)+'</h2><p>AI 모델 시연을 이용하려면 샘플 데이터로 시작하세요.</p><div class="purpose-options">'+button('CSV 데이터 확인','go-analysis')+button('샘플 선택으로 이동','go-home','secondary')+'</div></div>';
+  '<div class="panel purpose-panel"><h2>'+esc(state.dataset.file)+'</h2><p>AI 모델 시연을 이용하려면 샘플 데이터로 시작하세요.</p><div class="purpose-options">'+button('CSV로 돌아가기','go-home')+button('샘플 선택으로 이동','reset-data','secondary')+'</div></div>';
  const m=model(state.model);
  return '<div class="guided-page">'+header('AI 모델 둘러보기','직접 사용할 모델을 선택하거나 데이터에 맞는 후보를 확인하세요.')+
-  (state.dataset?'<div class="data-context"><span>선택한 데이터: <strong>'+esc(state.dataset.name||state.dataset.file)+'</strong></span><button class="text-button" data-action="go-analysis">데이터 확인</button></div>':'')+
+  (state.dataset?'<div class="data-context"><span>선택한 데이터: <strong>'+esc(state.dataset.name||state.dataset.file)+'</strong></span><button class="text-button" data-action="go-home">데이터 확인</button></div>':'')+
   '<section class="panel picker-panel"><div class="picker-top"><h2>분석 목적</h2><label class="searchbox"><span aria-hidden="true">⌕</span><input id="model-search" type="search" placeholder="모델 검색" aria-label="모델 검색" value="'+esc(state.query)+'"></label></div><div id="model-categories" class="category-tabs" role="group" aria-label="분석 목적">'+categoryTabs()+'</div>'+
   '<div id="model-list">'+modelListView()+'</div></section>'+
   '<div class="picker-footer">'+(state.dataset?'<button class="text-button" data-action="toggle-suggestions">'+(state.suggestedOnly?'전체 모델 보기':'데이터에 맞는 후보만 보기')+' '+arrow+'</button>':'<button class="text-button" data-action="start-data">데이터 업로드 '+arrow+'</button>')+'</div>'+
@@ -115,12 +111,12 @@ function modelListView(){
  (list.length?'<div class="model-choice-list">'+list.map(m=>'<article class="model-choice"><div class="choice-main"><div class="choice-text"><div class="choice-name"><h3>'+esc(m.name)+'</h3><span class="choice-type">'+esc(m.type)+'</span></div><p>'+esc(m.desc)+'</p></div>'+button(state.model===m.id?'다시 선택':'선택 '+arrow,'select-model','primary','data-id="'+m.id+'" aria-label="'+esc(m.name)+' 모델 선택"')+'</div><details class="model-extra"><summary>모델 정보 보기</summary><div><p>'+esc(m.why)+'</p><dl><div><dt>입력 데이터</dt><dd>'+esc(m.input)+'</dd></div><div><dt>활용 방식</dt><dd>'+esc(m.mode)+'</dd></div><div><dt>실행 상태</dt><dd>'+esc(m.support)+'</dd></div></dl>'+(m.hub?'<a href="https://huggingface.co/models?pipeline_tag='+encodeURIComponent(m.hub)+'" target="_blank" rel="noopener noreferrer">Hugging Face 관련 모델 보기 ↗</a>':'')+'</div></details></article>').join('')+'</div>':'<div class="empty-state"><p>조건에 맞는 모델이 없습니다.</p><button class="text-button" data-action="clear-filter">전체 모델 보기</button></div>');
 }
 function refreshModels(){document.querySelector('#model-categories').innerHTML=categoryTabs();document.querySelector('#model-list').innerHTML=modelListView();}
-function selectModel(id){const m=model(id);if(!m)return;state.model=id;state.modelDetail=id;state.result=false;state.node=0;const tasks=matchingTasks(state.dataset,id);const preference=state.filter==='분류'?'classify':state.filter==='예측'?'predict':null;state.preferredTask=preference;state.task=tasks.includes(preference)?preference:tasks.includes(state.task)?state.task:tasks[0]||null;go('analysis');toast(m.name+' 모델을 선택했습니다.');}
+function selectModel(id){const m=model(id);if(!m)return;state.model=id;state.modelDetail=id;state.result=false;state.node=0;const tasks=matchingTasks(state.dataset,id);const preference=state.filter==='분류'?'classify':state.filter==='예측'?'predict':null;state.preferredTask=preference;state.task=tasks.includes(preference)?preference:tasks.includes(state.task)?state.task:tasks[0]||null;go('home');toast(m.name+' 모델을 선택했습니다.');}
 function setDataset(d){
  readSequence++;
  if(isCsv(d)){state.model=null;state.task=null;state.preferredTask=null;}
- if(getPage()==='home'){state.model=null;state.preferredTask=null;state.task=null;}
- state.dataset=d;const tasks=matchingTasks(d,state.model);state.task=tasks.includes(state.preferredTask)?state.preferredTask:tasks.includes(state.task)?state.task:tasks[0]||null;state.result=false;state.node=0;go('analysis');}
+ 
+ state.dataset=d;const tasks=matchingTasks(d,state.model);state.task=tasks.includes(state.preferredTask)?state.preferredTask:tasks.includes(state.task)?state.task:tasks[0]||null;state.result=false;state.node=0;go('home');}
 const workflowItems=()=>[
   {title:'데이터 입력',sub:state.dataset?.file||'데이터 미선택',desc:'선택한 파일을 분석 파이프라인에 연결합니다.'},
   {title:'데이터 전처리',sub:state.settings.missing,desc:'누락된 값과 데이터 유형을 확인하는 단계입니다.'},
@@ -128,9 +124,8 @@ const workflowItems=()=>[
   {title:'검증 및 평가',sub:state.settings.validation,desc:'학습 데이터와 검증 데이터를 구분하고 모델 성능을 확인하는 절차입니다.'},
   {title:'결과 출력',sub:'분석 결과 확인',desc:'분석 결과와 업무 활용 아이디어를 검토합니다.'}
 ];
-function inspector(){const w=workflowItems()[state.node];const opt=(name,label,choices)=>'<label for="setting-'+name+'">'+label+'</label><select data-setting="'+name+'" id="setting-'+name+'">'+choices.map(v=>'<option '+(state.settings[name]===v?'selected':'')+'>'+v+'</option>').join('')+'</select>';return '<aside class="panel inspector"><h2>'+esc(w.title)+'</h2><p>'+esc(w.desc)+'</p>'+(state.node===0?'<div class="notice">'+esc(state.dataset?.file||'데이터를 선택하지 않았습니다.')+'</div>'+button('데이터 선택','go-analysis','secondary'):state.node===1?opt('missing','결측치 처리',['결측치 확인','평균값 대체 (설정 예시)','결측 행 제외 (설정 예시)']):state.node===2?'<label>선택된 모델</label><div class="notice">'+esc(model(state.model)?.name||'미선택')+'</div>'+button('모델 변경','go-models','secondary'):state.node===3?opt('validation','검증 방법',['학습·검증 구분','시계열 검증 (설정 예시)','교차검증 (설정 예시)']):'<div class="notice">결과는 시연용 예시로 제공됩니다.</div>')+'<hr style="border:0;border-top:1px solid var(--line);margin:20px 0 0"><p style="font-size:12px">실제 학습이 아닌 시연입니다.</p>'+button('시연 실행 '+arrow,'demo-run','primary',(state.dataset?.sample&&state.model&&state.task)?'':'disabled')+'</aside>';}
+function inspector(){const w=workflowItems()[state.node];const opt=(name,label,choices)=>'<label for="setting-'+name+'">'+label+'</label><select data-setting="'+name+'" id="setting-'+name+'">'+choices.map(v=>'<option '+(state.settings[name]===v?'selected':'')+'>'+v+'</option>').join('')+'</select>';return '<aside class="panel inspector"><h2>'+esc(w.title)+'</h2><p>'+esc(w.desc)+'</p>'+(state.node===0?'<div class="notice">'+esc(state.dataset?.file||'데이터를 선택하지 않았습니다.')+'</div>'+button('데이터 선택','go-home','secondary'):state.node===1?opt('missing','결측치 처리',['결측치 확인','평균값 대체 (설정 예시)','결측 행 제외 (설정 예시)']):state.node===2?'<label>선택된 모델</label><div class="notice">'+esc(model(state.model)?.name||'미선택')+'</div>'+button('모델 변경','go-models','secondary'):state.node===3?opt('validation','검증 방법',['학습·검증 구분','시계열 검증 (설정 예시)','교차검증 (설정 예시)']):'<div class="notice">결과는 시연용 예시로 제공됩니다.</div>')+'<hr style="border:0;border-top:1px solid var(--line);margin:20px 0 0"><p style="font-size:12px">실제 학습이 아닌 시연입니다.</p>'+button('시연 실행 '+arrow,'demo-run','primary',(state.dataset?.sample&&state.model&&state.task)?'':'disabled')+'</aside>';}
 function workflow(){
- if(isCsv(state.dataset))return csvWorkflow(state.dataset);
  return stepLine('workflow')+header('분석 워크플로우','각 단계를 선택하여 설정을 확인하세요.')+(!state.dataset||!state.model?'<div class="notice warn" style="margin-bottom:15px">데이터 및 모델을 선택해야 시연 절차를 완성할 수 있습니다.</div>':!state.task?'<div class="notice warn" style="margin-bottom:15px">선택한 데이터와 모델의 분석 목적을 다시 확인해 주세요. 시연 실행은 호환되는 샘플과 모델에 한해 지원합니다.</div>':'')+'<div class="workflow-layout"><section class="panel"><div class="panel-head"><div><h2>분석 흐름</h2><p>노드를 선택하면 오른쪽에 설정 항목이 표시됩니다.</p></div></div><div class="canvas">'+workflowItems().map((w,i)=>'<button class="flow-node '+(state.node===i?'active':'')+'" data-action="pick-node" data-id="'+i+'" aria-pressed="'+(state.node===i)+'"><span class="node-number">'+(i+1)+'</span><span><strong>'+esc(w.title)+'</strong><small>'+esc(w.sub)+'</small></span></button>'+(i<4?'<div class="flow-connector" aria-hidden="true"></div>':'')).join('')+'</div></section><div>'+inspector()+'</div></div><div class="notice section">시연 실행은 호환되는 가상 샘플에서만 가능합니다.</div>';}
 function results(){
  const data=state.dataset;
@@ -144,8 +139,12 @@ function results(){
  const resultVisual=prediction?'<div class="bar-chart" role="img" aria-label="가상 관측값과 예측값을 비교하는 예시 막대그래프">'+[55,72,67,88,82,95].map((v,i)=>'<div class="bar-pair"><div class="chart-bar" style="height:'+v+'%"></div><div class="chart-bar pred" style="height:'+Math.min(100,v+[4,-8,5,-5,6,-7][i])+'%"></div><span>'+ (i+1)+'구간</span></div>').join('')+'</div><div class="chart-legend"><span><i></i> 관측값 예시</span><span><i class="pred"></i> 예측값 예시</span></div>':'<div class="table-wrap"><table><thead><tr><th>데이터 구간</th><th>결과 예시 (모의)</th></tr></thead><tbody>'+['A','B','C','D','E'].map((v,i)=>'<tr><td>표본 '+v+'</td><td>'+esc(state.task==='anomaly'?(i===2?'검토 필요':'정상 패턴'):state.task==='classify'?(i===2?'고장 유형':'정상 유형'):'그룹 '+(i%3+1))+'</td></tr>').join('')+'</tbody></table></div>';
  return stepLine('results')+header('분석 결과','가상 데이터에 대한 결과 화면의 예시입니다.',button('워크플로우 돌아가기','go-workflow','secondary'))+'<div class="notice warn" style="margin-bottom:18px">모의 결과 · 실제 모델을 학습하거나 정확도를 측정한 결과가 아닙니다.</div><div class="results-grid"><section class="panel"><div class="panel-head"><div><h2>'+esc(taskDefs[state.task]?.name||'분석')+' 결과 화면 예시</h2><p>가상 결과 · 화면 표현 방식 검토용</p></div></div>'+resultVisual+'</section><section class="panel result-info"><h2>분석 개요</h2><dl class="summary-dl"><div><dt>데이터</dt><dd>'+esc(d?.name||d?.file)+'</dd></div><div><dt>분석 모델</dt><dd>'+esc(m?.name)+'</dd></div><div><dt>분석 목적</dt><dd>'+esc(taskDefs[state.task]?.name||m?.task)+'</dd></div><div><dt>성능 평가</dt><dd>미실행 (시연 화면)</dd></div></dl></section></div>';}
 function toast(msg){const t=document.querySelector('#toast');t.textContent=msg;t.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.style.display='none',3600);}
-function getPage(){const p=location.hash.slice(1);return pages[p]?p:'home';}
-function render(focus=false){const p=getPage();document.querySelector('#current-page').textContent=pages[p];document.querySelectorAll('.nav-link').forEach(a=>{const active=a.dataset.page===p;a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});content.innerHTML=({home:uploadView,analysis,models:library,workflow,results})[p]();attachFile();if(focus){window.scrollTo(0,0);content.focus({preventScroll:true});} }
+function getPage(){
+ const p=location.hash.slice(1);
+ if(p==='workflow'&&isCsv(state.dataset))return 'home';
+ return Object.hasOwn(pages,p)?p:'home';
+}
+function render(focus=false){const p=getPage();document.querySelector('#current-page').textContent=pages[p];document.querySelectorAll('.nav-link').forEach(a=>{const active=a.dataset.page===p;a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});content.innerHTML=({home:analysis,models:library,workflow,results})[p]();attachFile();if(focus){window.scrollTo(0,0);content.focus({preventScroll:true});} }
 function go(p){if(getPage()===p)render(true);else location.hash=p;closeNav();}
 function closeNav(){document.querySelector('#sidebar').classList.remove('open');document.querySelector('#mobile-menu').setAttribute('aria-expanded','false');}
 window.addEventListener('hashchange',()=>render(true));
@@ -219,12 +218,6 @@ function csvStats(d){
   return {...summary,type:'숫자',min,max,mean,median};
  });
 }
-function csvWorkflow(d){
- return stepLine('workflow')+header('CSV 분석',esc(d.file)+' · '+d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열')+
-  '<section class="panel purpose-panel"><h2>데이터 요약</h2><p>모든 열의 빈칸을 세고 숫자 열의 평균, 중앙값, 최솟값, 최댓값을 구합니다. 빈칸은 계산에서 제외합니다.</p>'+
-  button('분석 실행 '+arrow,'run-csv')+'</section>'+
-  '<p class="security-reminder">이 브라우저에서만 계산합니다. 파일을 변경하거나 새로고침하면 결과가 사라집니다.</p>';
-}
 function csvFormat(n){
  if(n==null)return '—';
  return n.toLocaleString('ko-KR',{maximumSignificantDigits:7});
@@ -242,7 +235,7 @@ function csvResults(d){
   '<p class="description">빈칸은 통계에서 제외합니다. 문자와 숫자가 섞인 열은 혼합으로 표시합니다.</p>'+
   (nums.length>=2?'<section class="panel purpose-panel"><h2>두 숫자 열의 관계</h2><p>두 값이 함께 커지거나 작아지는 경향을 피어슨 상관계수로 확인합니다.</p>'+
    '<div class="purpose-options"><label>첫 번째 열 <select id="csv-x">'+options.join('')+'</select></label><label>두 번째 열 <select id="csv-y">'+options.slice(1).concat(options[0]).join('')+'</select></label>'+button('관계 분석','csv-pair','secondary')+'</div><div id="pair-result" role="status"></div></section>':'')+
-  '<div class="section">'+button('데이터 다시 확인','go-analysis','secondary')+'</div>';
+  '<div class="section">'+button('데이터로 돌아가기','go-home','secondary')+'</div>';
 }
 function csvPair(d,i,j){
  if(i===j)return '서로 다른 열을 선택하세요.';
@@ -310,7 +303,6 @@ document.addEventListener('click',e=>{
   case 'set-category':state.filter=id;state.query='';document.querySelector('#model-search').value='';refreshModels();document.querySelector('[data-action="set-category"][data-id="'+id+'"]')?.focus({preventScroll:true});break;
   case 'select-model':selectModel(id);break;
   case 'go-home':go('home');break;
-  case 'go-analysis':go('analysis');break;
   case 'go-workflow':go('workflow');break;
   case 'go-results':go('results');break;
   case 'clear-filter':state.filter='전체';state.query='';state.suggestedOnly=false;render();break;

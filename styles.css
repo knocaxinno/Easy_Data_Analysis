@@ -127,3 +127,10 @@ dialog{width:min(520px,calc(100vw - 34px));border:1px solid #bccacf;border-radiu
 .purpose-options select{font:inherit;color:var(--ink);padding:9px;max-width:100%;border:1px solid var(--line);background:white}
 .purpose-options:has(select){align-items:end}
 #pair-result:not(:empty){border-left:3px solid var(--teal);padding:12px 14px;background:#eef8f7;font-weight:600}
+
+.data-ready .next-panel{border-left:4px solid var(--teal);margin:12px 0;padding:16px 20px}
+.data-ready .file-summary,.data-ready .file-summary>div{min-width:0}
+.data-ready .table-wrap{max-height:280px;overflow:auto}
+.data-ready .table-wrap th{position:sticky;top:0;background:var(--soft)}
+.data-ready .table-wrap td,.data-ready .table-wrap th{max-width:320px;overflow-wrap:anywhere;white-space:normal}
+.data-ready .preview-details{margin-top:14px}
