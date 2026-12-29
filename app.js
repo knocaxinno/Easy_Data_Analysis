@@ -226,6 +226,29 @@ function demoResults(d){
   '<section class="panel demo-report"><h2>'+(m.id==='bart'?'문서 요약 예시':title)+'</h2>'+visual+'<h3>업무에 어떻게 쓸 수 있나요?</h3><p>'+(m.id==='bart'?'긴 보고서의 결정 사항과 후속 일정을 먼저 확인합니다.':use)+'</p></section>'+
   '<div class="demo-return">'+button('다른 데이터로 시작','reset-data','secondary')+(isCsv(d)?button('내 CSV 기초 통계 계산','run-csv','secondary'):'')+'</div></div>';
 }
+let demoTimer=null;
+function cancelPreview(){
+ if(demoTimer!==null){
+  clearTimeout(demoTimer);
+  demoTimer=null;
+ }
+}
+function startPreview(){
+ if(demoTimer!==null||getPage()!=='workflow'||!matchingTasks(state.dataset,state.model).includes(state.task))return;
+ const name=esc(model(state.model).name);
+ content.innerHTML='<div class="guided-page">'+stepLine('workflow')+
+  '<section class="panel preview-wait"><div role="status"><h1>AI 분석 중 <small>시연</small></h1>'+
+  '<p>'+name+' 모델의 가상 결과 예시를 준비하고 있습니다.</p>'+
+  '<div class="preview-track" aria-hidden="true"><i></i></div></div>'+
+  button('모델 선택으로 돌아가기','cancel-preview','secondary')+'</section></div>';
+ content.focus();
+ demoTimer=setTimeout(()=>{
+  demoTimer=null;
+  if(getPage()!=='workflow')return;
+  state.result=true;
+  go('results');
+ },2200);
+}
 function results(){
  const d=state.dataset;
  if(d&&state.result&&matchingTasks(d,state.model).includes(state.task))return demoResults(d);
@@ -239,7 +262,7 @@ function getPage(){
  if(p==='stats'&&!state.dataset?.stats)return state.dataset?'data':'home';
  return Object.hasOwn(pages,p)?p:'home';
 }
-function render(focus=false){const p=getPage();document.title=pages[p]+' | Easy Data Analysis';document.querySelector('#current-page').textContent=pages[p];document.querySelectorAll('.nav-link').forEach(a=>{const active=a.dataset.page===({data:'home',stats:'results'}[p]||p);a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});content.innerHTML=({home:uploadView,data:analysis,stats:()=>csvResults(state.dataset),models:library,workflow,results})[p]();attachFile();if(focus){window.scrollTo(0,0);content.focus({preventScroll:true});} }
+function render(focus=false){cancelPreview();const p=getPage();document.title=pages[p]+' | Easy Data Analysis';document.querySelector('#current-page').textContent=pages[p];document.querySelectorAll('.nav-link').forEach(a=>{const active=a.dataset.page===({data:'home',stats:'results'}[p]||p);a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});content.innerHTML=({home:uploadView,data:analysis,stats:()=>csvResults(state.dataset),models:library,workflow,results})[p]();attachFile();if(focus){window.scrollTo(0,0);content.focus({preventScroll:true});} }
 function go(p){
  closeNav();
  if(location.hash==='#'+p||(!location.hash&&p==='home'))render(true);
@@ -436,7 +459,8 @@ document.addEventListener('click',e=>{
   case 'csv-pair':
    document.querySelector('#pair-result').textContent=csvPair(state.dataset,Number(document.querySelector('#csv-x').value),Number(document.querySelector('#csv-y').value));
    break;
-  case 'demo-run':if(matchingTasks(state.dataset,state.model).includes(state.task)){state.result=true;go('results');}break;
+  case 'demo-run':startPreview();break;
+  case 'cancel-preview':render(true);break;
  }
 });
 document.addEventListener('input',e=>{if(e.target.id==='model-search'){state.query=e.target.value;state.filter='전체';refreshModels();}});

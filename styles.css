@@ -196,3 +196,12 @@ dialog{width:min(520px,calc(100vw - 34px));border:1px solid #bccacf;border-radiu
  .sidebar.open{overflow-y:auto}
  .step-line{row-gap:8px}
 }
+
+.preview-wait{padding:clamp(24px,6vw,64px);text-align:center}
+.preview-wait h1{font-size:26px}
+.preview-wait h1 small{font-size:14px;color:var(--teal-dark);vertical-align:middle}
+.preview-wait p{color:var(--muted);margin:12px 0}
+.preview-track{height:4px;max-width:300px;background:var(--line);margin:24px auto 30px;overflow:hidden}
+.preview-track i{display:block;height:100%;width:40%;background:var(--teal);animation:preview-sweep 1.25s ease-in-out infinite alternate}
+@keyframes preview-sweep{from{transform:translateX(0)}to{transform:translateX(150%)}}
+@media(prefers-reduced-motion:reduce){.preview-track i{animation:none}}
