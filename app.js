@@ -66,8 +66,8 @@ function resumeBar(){
 function uploadView(){
  const selected=state.dataset?null:model(state.model);
  return '<div class="guided-page team-start">'+stepLine('home')+
-  header('우리 팀 데이터로 무엇을 알아볼까요?',selected?'선택한 모델에 사용할 데이터를 준비하세요.':'업무 파일을 올리거나 아래 샘플로 분석 과정을 체험해 보세요.')+
-  (state.dataset?resumeBar():selectionBar())+'<div class="home-grid simple-data-grid">'+uploadPanel()+samplesPanel()+'</div>'+
+  header('우리 팀 데이터로 무엇을 알아볼까요?',selected?'선택한 모델에 사용할 데이터를 준비하세요.':'분석할 업무 파일을 선택하세요.')+
+  (state.dataset?resumeBar():selectionBar())+uploadPanel()+samplesPanel()+
   '<p class="security-reminder">공개 시연 사이트입니다. 가상 데이터 또는 공개 사용이 승인된 파일만 선택하세요.</p></div>';
 }
 const sampleQuestions={
@@ -80,7 +80,7 @@ function samplesPanel(){
   const label=sampleQuestions[d.id]||d.detail;
   return '<button class="sample-row" data-action="sample" data-id="'+d.id+'"><span class="sample-name"><span class="sample-title">'+esc(d.name)+'</span><span class="sample-meta">'+esc(label)+'</span></span><span class="sample-action" aria-hidden="true">→</span></button>';
  });
- return '<section class="panel simple-samples"><div class="panel-head"><div><h2>샘플로 체험하기</h2><p>업무에 가까운 사례를 선택하세요.</p></div></div><div class="samples-list">'+options.join('')+'</div></section>';
+ return '<details class="sample-prompt"><summary>샘플 데이터를 사용할까요?</summary><div class="samples-list">'+options.join('')+'</div></details>';
 }
 function selectionBar(){
  const m=model(state.model);

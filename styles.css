@@ -137,7 +137,6 @@ dialog{width:min(520px,calc(100vw - 34px));border:1px solid #bccacf;border-radiu
 
 /* 업무 데이터 분석 시연 */
 .catalog-heading{margin-top:28px;border-top:1px solid #385060;padding-top:24px}
-.team-start .home-grid{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:22px}
 .team-start .panel-head p,.team-start .sample-meta,.team-start .format,.team-start .privacy-note,.security-reminder{font-size:14px;line-height:1.6}
 .team-start .dropzone{background:#f5faf9;border-color:#80ada9;min-height:234px;padding:23px 12px}
 .team-start .dropzone.dragover{background:#e0f2ef;border-color:var(--teal)}
@@ -175,7 +174,7 @@ dialog{width:min(520px,calc(100vw - 34px));border:1px solid #bccacf;border-radiu
 .example-row i{display:block;height:22px;background:var(--teal)}
 .example-row strong{text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:850px){
- .choice-layout,.team-start .home-grid{grid-template-columns:1fr}
+ .choice-layout{grid-template-columns:1fr}
  .team-start .sample-row{min-height:74px}
  .example-row{grid-template-columns:70px 1fr 84px;font-size:13px;gap:6px}
  .demo-report{padding:16px}
@@ -205,3 +204,9 @@ dialog{width:min(520px,calc(100vw - 34px));border:1px solid #bccacf;border-radiu
 .preview-track i{display:block;height:100%;width:40%;background:var(--teal);animation:preview-sweep 1.25s ease-in-out infinite alternate}
 @keyframes preview-sweep{from{transform:translateX(0)}to{transform:translateX(150%)}}
 @media(prefers-reduced-motion:reduce){.preview-track i{animation:none}}
+
+.sample-prompt{margin:14px 0 0}
+.sample-prompt summary{width:fit-content;max-width:100%;padding:9px 0;cursor:pointer;color:var(--teal-dark);font-size:15px;font-weight:600}
+.sample-prompt summary:hover{text-decoration:underline}
+.sample-prompt[open] .samples-list{margin-top:5px;max-width:620px;border:1px solid var(--line);background:white}
+.sample-prompt .sample-row:first-child{border-top:0}
