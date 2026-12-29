@@ -1,6 +1,6 @@
 'use strict';
 const content = document.querySelector('#content');
-const pages = {home:'데이터 선택',models:'AI 모델 둘러보기',workflow:'모델 선택',results:'분석 결과'};
+const pages = {data:'데이터 확인',stats:'CSV 기초 통계',home:'데이터 선택',models:'AI 모델 둘러보기',workflow:'모델 선택',results:'분석 결과'};
 const modelList = [
   {id:'rf',name:'Random Forest',type:'머신러닝',task:'예측·분류',input:'정형데이터',desc:'여러 결정 트리를 결합하여 수치 예측 또는 분류를 수행하는 모델',why:'정형 데이터의 기본 비교 모델로 사용하기 좋습니다.',mode:'학습',support:'후속 구현 대상'},
   {id:'xgb',name:'XGBoost',type:'머신러닝',task:'예측·분류',input:'정형데이터',desc:'트리 기반 부스팅을 이용한 수치 예측 및 분류',why:'여러 변수 간 비선형 관계를 탐색하는 데 활용할 수 있습니다.',mode:'학습',support:'후속 구현 대상'},
@@ -46,13 +46,28 @@ function matchingTasks(d,id){
 }
 function stepLine(page){
  const steps=page==='stats'?[['home','데이터 선택'],['stats','기초 통계']]:[['home','데이터 선택'],['workflow','모델 선택'],['results','결과 확인']];
- return '<nav class="step-line" aria-label="분석 진행 순서">'+steps.map(([id,label],i)=>'<span class="step-part '+(page===id?'current':'')+'" '+(page===id?'aria-current="step"':'')+'><span class="step-index">'+(i+1)+'</span>'+label+'</span>'+(i<steps.length-1?'<span class="step-divider" aria-hidden="true">›</span>':'')).join('')+'</nav>';
+ return '<nav class="step-line" aria-label="분석 진행 순서">'+steps.map(([id,label],i)=>{
+  const current=page===id;
+  const dest=id==='home'&&state.dataset?'data':id;
+  const ready=dest==='home'||dest==='data'||(dest==='workflow'&&state.dataset)||(dest==='results'&&(state.result||state.dataset?.stats));
+  const body='<span class="step-index">'+(i+1)+'</span>'+label;
+  const item=current?'<span class="step-part current" aria-current="step">'+body+'</span>':
+   ready?'<a class="step-part step-link" href="#'+dest+'">'+body+'</a>':'<span class="step-part">'+body+'</span>';
+  return item+(i<steps.length-1?'<span class="step-divider" aria-hidden="true">›</span>':'');
+ }).join('')+'</nav>';
+}
+function resumeBar(){
+ const d=state.dataset;
+ const dest=state.result?'results':d.stats?'stats':'data';
+ const label=state.result?'결과 예시로 돌아가기':d.stats?'통계로 돌아가기':'선택한 데이터 확인';
+ return '<div class="current-selection resume-bar"><span><small>이전에 선택한 데이터</small><strong>'+esc(d.name||d.file)+'</strong></span>'+
+  '<div>'+button(label,'resume','secondary','data-id="'+dest+'"')+button('선택 해제','clear-data','text')+'</div></div>';
 }
 function uploadView(){
- const selected=model(state.model);
+ const selected=state.dataset?null:model(state.model);
  return '<div class="guided-page team-start">'+stepLine('home')+
   header('우리 팀 데이터로 무엇을 알아볼까요?',selected?'선택한 모델에 사용할 데이터를 준비하세요.':'업무 파일을 올리거나 아래 샘플로 분석 과정을 체험해 보세요.')+
-  selectionBar()+'<div class="home-grid simple-data-grid">'+uploadPanel()+samplesPanel()+'</div>'+
+  (state.dataset?resumeBar():selectionBar())+'<div class="home-grid simple-data-grid">'+uploadPanel()+samplesPanel()+'</div>'+
   '<p class="security-reminder">공개 시연 사이트입니다. 가상 데이터 또는 공개 사용이 승인된 파일만 선택하세요.</p></div>';
 }
 const sampleQuestions={
@@ -107,13 +122,13 @@ function availableTasks(d){
 function analysis(){
  const d=state.dataset;
  if(!d)return uploadView();
- const info=d.cols.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':'파일 형식만 확인 · 내용 분석 미지원';
+ const info=d.cols.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':'파일 형식 확인 완료';
  return '<div class="guided-page data-ready">'+stepLine('home')+
   header('분석할 데이터',d.sample?'가상 샘플을 선택했습니다.':'파일을 확인하고 업무에 맞는 분석 방법을 선택하세요.')+
   '<section class="panel file-selected"><div class="analysis-head"><div class="file-summary"><span class="sample-icon">'+esc(d.ext.toUpperCase())+'</span><div><span class="filename">'+esc(d.name||d.file)+'</span><small>'+esc(info)+'</small></div></div>'+button('데이터 변경','reset-data','secondary')+'</div></section>'+
   '<section class="panel next-panel"><div><h2>AI 활용 시연</h2><p>분석 목적과 모델을 고르면 가상 결과를 볼 수 있습니다.</p></div>'+button('분석 모델 선택 '+arrow,'go-workflow')+'</section>'+
   (isCsv(d)?'<div class="stats-route"><span>내 CSV의 평균과 빈칸 수를 확인할 수 있습니다.</span>'+button('기초 통계 계산','run-csv','secondary')+'</div>':'')+
-  (d.cols.length?dataPreview(d):'')+'</div>';
+  (d.cols.length?dataPreview(d):'<p class="plain-note">파일 형식에 맞춰 모델을 안내합니다. 내용 미리보기와 실제 통계 계산은 CSV에서 이용하세요.</p>')+'</div>';
 }
 function filteredModels(){
  const q=state.query.trim().toLowerCase();
@@ -122,7 +137,7 @@ function filteredModels(){
 function library(){
  const m=model(state.model);
  return '<div class="guided-page">'+header('AI 모델 둘러보기','직접 사용할 모델을 선택하거나 데이터에 맞는 후보를 확인하세요.')+
-  (state.dataset?'<div class="data-context"><span>선택한 데이터: <strong>'+esc(state.dataset.name||state.dataset.file)+'</strong></span><button class="text-button" data-action="go-home">데이터 확인</button></div>':'')+
+  (state.dataset?'<div class="data-context"><span>선택한 데이터: <strong>'+esc(state.dataset.name||state.dataset.file)+'</strong></span><button class="text-button" data-action="go-data">데이터 확인</button></div>':'')+
   '<section class="panel picker-panel"><div class="picker-top"><h2>분석 목적</h2><label class="searchbox"><span aria-hidden="true">⌕</span><input id="model-search" type="search" placeholder="모델 검색" aria-label="모델 검색" value="'+esc(state.query)+'"></label></div><div id="model-categories" class="category-tabs" role="group" aria-label="분석 목적">'+categoryTabs()+'</div>'+
   '<div id="model-list">'+modelListView()+'</div></section>'+
   '<div class="picker-footer">'+(state.dataset?'<button class="text-button" data-action="toggle-suggestions">'+(state.suggestedOnly?'전체 모델 보기':'데이터에 맞는 후보만 보기')+' '+arrow+'</button>':'<button class="text-button" data-action="start-data">데이터 업로드 '+arrow+'</button>')+'</div>'+
@@ -152,6 +167,7 @@ function selectModel(id){
 }
 function setDataset(d){
  readSequence++;
+ if(state.dataset){state.model=null;state.preferredTask=null;}
  state.dataset=d;
  const tasks=matchingTasks(d,state.model);
  const firstTask={operation:'anomaly',volume:'forecast',maintenance:'classify'}[d.id];
@@ -160,7 +176,7 @@ function setDataset(d){
  state.result=false;
  state.node=0;
  state.showSteps=false;
- go('home');
+ go('data');
 }
 const workflowItems=()=>[
   {title:'데이터 입력',sub:state.dataset?.file||'데이터 미선택',desc:'선택한 파일을 분석 파이프라인에 연결합니다.'},
@@ -179,7 +195,7 @@ function workflow(){
  const ids=taskDefs[state.task]?.models||[];
  const choices=tasks.map(t=>'<button type="button" class="business-question" data-action="choose-purpose" data-id="'+t+'" aria-pressed="'+(t===state.task)+'"><strong>'+questions[t]+'</strong><small>'+taskDefs[t].name+'</small></button>').join('');
  const models=ids.map(id=>'<button type="button" class="model-option" data-action="pick-model" data-id="'+id+'" aria-pressed="'+(state.model===id)+'"><span class="radio-mark" aria-hidden="true"></span><span><strong>'+esc(model(id).name)+'</strong><small>'+esc(modelUse[id])+'</small></span></button>').join('');
- return '<div class="guided-page">'+stepLine('workflow')+header('어떤 업무에 활용하고 싶으세요?',esc(d.name||d.file)+' · '+(d.sample?'샘플':'파일 형식 기준'),button('데이터로 돌아가기','go-home','secondary'))+
+ return '<div class="guided-page">'+stepLine('workflow')+header('어떤 업무에 활용하고 싶으세요?',esc(d.name||d.file)+' · '+(d.sample?'샘플':'파일 형식 기준'),button('데이터로 돌아가기','go-data','secondary'))+
   '<div class="choice-layout"><section class="panel"><h2>분석 목적</h2>'+choices+'</section>'+
   '<section class="panel"><h2>사용할 모델</h2>'+models+
   '<div class="demo-action"><p>모델 학습 없이 미리 만든 결과를 보여줍니다.</p>'+button('결과 예시 보기 '+arrow,'demo-run','primary',ids.includes(state.model)?'':'disabled')+'</div></section></div>'+
@@ -219,15 +235,29 @@ function results(){
 function toast(msg){const t=document.querySelector('#toast');t.textContent=msg;t.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.style.display='none',3600);}
 function getPage(){
  const p=location.hash.slice(1);
+ if((p==='data'||p==='workflow'||p==='results')&&!state.dataset)return 'home';
+ if(p==='stats'&&!state.dataset?.stats)return state.dataset?'data':'home';
  return Object.hasOwn(pages,p)?p:'home';
 }
-function render(focus=false){const p=getPage();document.querySelector('#current-page').textContent=pages[p];document.querySelectorAll('.nav-link').forEach(a=>{const active=a.dataset.page===p;a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});content.innerHTML=({home:analysis,models:library,workflow,results})[p]();attachFile();if(focus){window.scrollTo(0,0);content.focus({preventScroll:true});} }
-function go(p){if(getPage()===p)render(true);else location.hash=p;closeNav();}
+function render(focus=false){const p=getPage();document.title=pages[p]+' | Easy Data Analysis';document.querySelector('#current-page').textContent=pages[p];document.querySelectorAll('.nav-link').forEach(a=>{const active=a.dataset.page===({data:'home',stats:'results'}[p]||p);a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});content.innerHTML=({home:uploadView,data:analysis,stats:()=>csvResults(state.dataset),models:library,workflow,results})[p]();attachFile();if(focus){window.scrollTo(0,0);content.focus({preventScroll:true});} }
+function go(p){
+ closeNav();
+ if(location.hash==='#'+p||(!location.hash&&p==='home'))render(true);
+ else location.hash=p;
+}
 function focusOption(action,id){
  document.querySelector('[data-action="'+action+'"][data-id="'+id+'"]')?.focus({preventScroll:true});
 }
-function closeNav(){document.querySelector('#sidebar').classList.remove('open');document.querySelector('#mobile-menu').setAttribute('aria-expanded','false');}
-window.addEventListener('hashchange',()=>render(true));
+function closeNav(){
+ document.querySelector('#sidebar').classList.remove('open');
+ const toggle=document.querySelector('#mobile-menu');
+ toggle.setAttribute('aria-expanded','false');
+ toggle.setAttribute('aria-label','메뉴 열기');
+}
+window.addEventListener('hashchange',()=>{
+ closeNav();
+ render(true);
+});
 function loadSample(id){const sample=sampleDefs.find(x=>x.id===id);if(!sample)return;setDataset({...sample,ext:'csv',sample:true});toast(sample.name+' 샘플을 열었습니다.');}
 function parseCsv(text){
  const rows=[];
@@ -315,7 +345,7 @@ function csvResults(d){
   '<p class="description">빈칸은 통계에서 제외합니다. 문자와 숫자가 섞인 열은 혼합으로 표시합니다.</p>'+
   (nums.length>=2?'<section class="panel purpose-panel"><h2>두 숫자 열의 관계</h2><p>두 값이 함께 커지거나 작아지는 경향을 피어슨 상관계수로 확인합니다.</p>'+
    '<div class="purpose-options"><label>첫 번째 열 <select id="csv-x">'+options.join('')+'</select></label><label>두 번째 열 <select id="csv-y">'+options.slice(1).concat(options[0]).join('')+'</select></label>'+button('관계 분석','csv-pair','secondary')+'</div><div id="pair-result" role="status"></div></section>':'')+
-  '<div class="section">'+button('데이터로 돌아가기','go-home','secondary')+'</div>';
+  '<div class="section">'+button('데이터로 돌아가기','go-data','secondary')+'</div>';
 }
 function csvPair(d,i,j){
  if(i===j)return '서로 다른 열을 선택하세요.';
@@ -378,13 +408,20 @@ document.addEventListener('click',e=>{
    render();
    focusOption('pick-model',id);
    break;
-  case 'reset-data':
-  case 'start-data':readSequence++;state.dataset=null;state.task=null;state.model=null;state.preferredTask=null;state.result=false;state.suggestedOnly=false;go('home');break;
+  case 'reset-data':readSequence++;go('home');break;
+  case 'clear-data':
+  case 'start-data':
+   readSequence++;
+   Object.assign(state,{dataset:null,node:0,showSteps:false,task:null,model:null,preferredTask:null,result:false,suggestedOnly:false});
+   go('home');
+   break;
   case 'go-models':state.filter=state.model?(model(state.model).task.split('·')[0]):'예측';if(!categories.includes(state.filter))state.filter='전체';state.query='';state.suggestedOnly=false;go('models');break;
   case 'suggest-models':state.filter='전체';state.query='';state.suggestedOnly=Boolean(state.dataset);go('models');break;
   case 'toggle-suggestions':state.suggestedOnly=!state.suggestedOnly;state.filter='전체';state.query='';render();break;
   case 'set-category':state.filter=id;state.query='';document.querySelector('#model-search').value='';refreshModels();document.querySelector('[data-action="set-category"][data-id="'+id+'"]')?.focus({preventScroll:true});break;
   case 'select-model':selectModel(id);break;
+  case 'resume':if(['data','results','stats'].includes(id))go(id);break;
+  case 'go-data':go('data');break;
   case 'go-home':go('home');break;
   case 'go-workflow':go('workflow');break;
   case 'go-results':go('results');break;
@@ -392,9 +429,8 @@ document.addEventListener('click',e=>{
   case 'pick-node':state.showSteps=true;state.node=Number(id);render();document.querySelector('[data-action="pick-node"][data-id="'+id+'"]')?.focus({preventScroll:true});break;
   case 'run-csv':
    if(isCsv(state.dataset)){
-    state.result=false;
     state.dataset.stats=csvStats(state.dataset);
-    go('results');
+    go('stats');
    }
    break;
   case 'csv-pair':
@@ -406,6 +442,24 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='model-search'){state.query=e.target.value;state.filter='전체';refreshModels();}});
 document.addEventListener('change',e=>{if(e.target.id==='analysis-task'){state.task=e.target.value;state.result=false;}if(e.target.dataset.setting){state.settings[e.target.dataset.setting]=e.target.value;render();}});
 const dialog=document.querySelector('#help-dialog');['side-help','top-help'].forEach(id=>document.getElementById(id).addEventListener('click',()=>dialog.showModal()));['help-close','help-done'].forEach(id=>document.getElementById(id).addEventListener('click',()=>dialog.close()));
-document.querySelector('#mobile-menu').addEventListener('click',()=>{const open=document.querySelector('#sidebar').classList.toggle('open');document.querySelector('#mobile-menu').setAttribute('aria-expanded',String(open));});
-document.querySelectorAll('.nav-link,.brand').forEach(a=>a.addEventListener('click',closeNav));document.addEventListener('click',e=>{if(!e.target.closest('#sidebar')&&!e.target.closest('#mobile-menu')&&document.querySelector('#sidebar').classList.contains('open'))closeNav();});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeNav();});
+document.querySelector('#mobile-menu').addEventListener('click',()=>{const open=document.querySelector('#sidebar').classList.toggle('open');
+ document.querySelector('#mobile-menu').setAttribute('aria-expanded',String(open));
+ document.querySelector('#mobile-menu').setAttribute('aria-label',open?'메뉴 닫기':'메뉴 열기');
+ if(open)document.querySelector('.brand').focus();});
+document.querySelectorAll('.nav-link,.brand').forEach(a=>a.addEventListener('click',e=>{
+ if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+ e.preventDefault();
+ const dest=a.getAttribute('href').slice(1);
+ if(!state.dataset&&['workflow','results'].includes(dest)){
+  go('home');
+  toast('파일 또는 샘플 데이터를 먼저 선택해 주세요.');
+  return;
+ }
+ if(dest==='home')readSequence++;
+ go(dest);
+}));
+document.addEventListener('click',e=>{if(!e.target.closest('#sidebar')&&!e.target.closest('#mobile-menu')&&document.querySelector('#sidebar').classList.contains('open'))closeNav();});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.querySelector('#sidebar').classList.contains('open')){
+ closeNav();
+ document.querySelector('#mobile-menu').focus();
+}});
 render();
