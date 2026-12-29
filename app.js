@@ -59,7 +59,7 @@ function stepLine(page){
 function resumeBar(){
  const d=state.dataset;
  const dest=state.result?'results':d.stats?'stats':'data';
- const label=state.result?'결과 예시로 돌아가기':d.stats?'통계로 돌아가기':'선택한 데이터 확인';
+ const label=state.result?'분석 결과로 돌아가기':d.stats?'통계로 돌아가기':'선택한 데이터 확인';
  return '<div class="current-selection resume-bar"><span><small>이전에 선택한 데이터</small><strong>'+esc(d.name||d.file)+'</strong></span>'+
   '<div>'+button(label,'resume','secondary','data-id="'+dest+'"')+button('선택 해제','clear-data','text')+'</div></div>';
 }
@@ -185,7 +185,7 @@ const workflowItems=()=>[
   {title:'검증 및 평가',sub:state.settings.validation,desc:'학습 데이터와 검증 데이터를 구분하고 모델 성능을 확인하는 절차입니다.'},
   {title:'결과 출력',sub:'분석 결과 확인',desc:'분석 결과와 업무 활용 아이디어를 검토합니다.'}
 ];
-function inspector(){const w=workflowItems()[state.node];const opt=(name,label,choices)=>'<label for="setting-'+name+'">'+label+'</label><select data-setting="'+name+'" id="setting-'+name+'">'+choices.map(v=>'<option '+(state.settings[name]===v?'selected':'')+'>'+v+'</option>').join('')+'</select>';return '<aside class="panel inspector"><h2>'+esc(w.title)+'</h2><p>'+esc(w.desc)+'</p>'+(state.node===0?'<div class="notice">'+esc(state.dataset?.file||'데이터를 선택하지 않았습니다.')+'</div>'+button('데이터 선택','go-home','secondary'):state.node===1?opt('missing','결측치 처리',['결측치 확인','평균값 대체 (설정 예시)','결측 행 제외 (설정 예시)']):state.node===2?'<label>선택된 모델</label><div class="notice">'+esc(model(state.model)?.name||'미선택')+'</div>'+button('모델 변경','go-models','secondary'):state.node===3?opt('validation','검증 방법',['학습·검증 구분','시계열 검증 (설정 예시)','교차검증 (설정 예시)']):'<div class="notice">결과는 시연용 예시로 제공됩니다.</div>')+'<hr style="border:0;border-top:1px solid var(--line);margin:20px 0 0"><p style="font-size:12px">실제 학습이 아닌 시연입니다.</p>'+button('결과 예시 보기 '+arrow,'demo-run')+'</aside>';}
+function inspector(){const w=workflowItems()[state.node];const opt=(name,label,choices)=>'<label for="setting-'+name+'">'+label+'</label><select data-setting="'+name+'" id="setting-'+name+'">'+choices.map(v=>'<option '+(state.settings[name]===v?'selected':'')+'>'+v+'</option>').join('')+'</select>';return '<aside class="panel inspector"><h2>'+esc(w.title)+'</h2><p>'+esc(w.desc)+'</p>'+(state.node===0?'<div class="notice">'+esc(state.dataset?.file||'데이터를 선택하지 않았습니다.')+'</div>'+button('데이터 선택','go-home','secondary'):state.node===1?opt('missing','결측치 처리',['결측치 확인','평균값 대체 (설정 예시)','결측 행 제외 (설정 예시)']):state.node===2?'<label>선택된 모델</label><div class="notice">'+esc(model(state.model)?.name||'미선택')+'</div>'+button('모델 변경','go-models','secondary'):state.node===3?opt('validation','검증 방법',['학습·검증 구분','시계열 검증 (설정 예시)','교차검증 (설정 예시)']):'<div class="notice">결과는 시연용 예시로 제공됩니다.</div>')+'<hr style="border:0;border-top:1px solid var(--line);margin:20px 0 0"><p style="font-size:12px">실제 학습이 아닌 시연입니다.</p>'+button('데이터 분석하기 '+arrow,'demo-run')+'</aside>';}
 function workflowDetails(){
  return '<div class="workflow-layout"><section class="panel"><div class="panel-head"><div><h2>분석 흐름</h2><p>노드를 선택하면 오른쪽에 설정 항목이 표시됩니다.</p></div></div><div class="canvas">'+workflowItems().map((w,i)=>'<button class="flow-node '+(state.node===i?'active':'')+'" data-action="pick-node" data-id="'+i+'" aria-pressed="'+(state.node===i)+'"><span class="node-number">'+(i+1)+'</span><span><strong>'+esc(w.title)+'</strong><small>'+esc(w.sub)+'</small></span></button>'+(i<4?'<div class="flow-connector" aria-hidden="true"></div>':'')).join('')+'</div></section><div>'+inspector()+'</div></div>';}
 function workflow(){
@@ -198,7 +198,7 @@ function workflow(){
  return '<div class="guided-page">'+stepLine('workflow')+header('어떤 업무에 활용하고 싶으세요?',esc(d.name||d.file)+' · '+(d.sample?'샘플':'파일 형식 기준'),button('데이터로 돌아가기','go-data','secondary'))+
   '<div class="choice-layout"><section class="panel"><h2>분석 목적</h2>'+choices+'</section>'+
   '<section class="panel"><h2>사용할 모델</h2>'+models+
-  '<div class="demo-action"><p>모델 학습 없이 미리 만든 결과를 보여줍니다.</p>'+button('결과 예시 보기 '+arrow,'demo-run','primary',ids.includes(state.model)?'':'disabled')+'</div></section></div>'+
+  '<div class="demo-action"><p>모델 학습 없이 미리 만든 결과를 보여줍니다.</p>'+button('데이터 분석하기 '+arrow,'demo-run','primary',ids.includes(state.model)?'':'disabled')+'</div></section></div>'+
   '<p class="security-reminder">분석 목적을 바꾸면 첫 번째 모델이 기본으로 선택됩니다. 원하는 모델로 변경할 수 있습니다.</p>'+
   (d.sample?'<details class="flow-details" '+(state.showSteps?'open':'')+'><summary>분석 단계와 설정 예시 보기</summary>'+workflowDetails()+'</details>':'')+'</div>';
 }
@@ -208,12 +208,51 @@ const examples={
  cluster:['유형별 그룹화','유사한 조건으로 묶은 그룹','같은 유형에 속한 설비를 모아 공통 점검 항목을 정할 수 있습니다.',['유형 A','유형 B','유형 C'],[18,12,9],'건'],
  forecast:['추세 예측','월별 예상 출하량','다음 달 예상 출하량을 재고와 비교해 입고 일정을 검토합니다.',['다음 달','2개월 후','3개월 후'],[10800,11400,9800],'배럴'],
  classify:['상태 분류','예상 점검 우선순위','우선 점검 대상으로 분류된 설비의 정비 이력을 검토합니다.',['우선 점검','관찰 필요','정상'],[4,11,25],'대'],
- image:['이미지 분석','사진 분류 예시','확인이 필요한 사진부터 담당자가 살펴봅니다.',['정상','확인 필요','판단 보류'],[18,5,2],'장'],
+ image:['이미지 분석','사진 분류','확인이 필요한 사진부터 담당자가 살펴봅니다.',['정상','확인 필요','판단 보류'],[18,5,2],'장'],
  text:['문서 분석','문서 주제별 분류','유형별 담당자에게 검토할 문서를 배분합니다.',['운영','안전','정비'],[15,7,11],'건'],
- audio:['음성 인식','회의 녹취 예시','회의 중 결정된 업무와 담당자를 확인합니다.']
+ audio:['음성 인식','회의 녹취','회의 중 결정된 업무와 담당자를 확인합니다.']
 };
+function interpretation(id){
+ if(id==='bart')return '요약문에는 점검 일자, 담당 부서, 자료 공유 기한이 남아 있습니다. 일정과 책임자가 함께 표현되어 후속 업무를 지정할 수 있습니다.';
+ if(id==='whisper')return '09시 10분 발화에 점검 시점과 대상 설비가 함께 등장합니다. 담당자가 원음과 대조할 부분은 날짜와 설비 번호입니다.';
+ return {
+  predict:'1호기의 예상 사용량은 82kWh로 2호기보다 18kWh 높습니다. 가동시간과 처리량이 각각 얼마나 다른지 비교하면 사용량 차이를 설명할 단서를 찾을 수 있습니다.',
+  anomaly:'세 구간에서 표시된 13건 중 8건이 12시에 모였습니다. 해당 시간의 부하 변경이나 센서 점검 여부를 운전 일지와 대조할 이유입니다.',
+  cluster:'39건 중 유형 A에 18건이 모였습니다. 각 유형의 대표 기록을 꺼내 운전 조건을 비교해야 그룹별 점검 기준을 정할 수 있습니다.',
+  forecast:'2개월 후 출하량이 11,400배럴로 가장 높고 그 다음 달은 9,800배럴입니다. 두 달 사이의 1,600배럴 차이를 기준으로 재고 여유와 입고 일정을 검토할 수 있습니다.',
+  image:'25장 중 확인 필요 5장과 판단 보류 2장이 있습니다. 이 7장의 원본을 먼저 검토하면 확인 범위를 좁힐 수 있습니다.',
+  text:'33건 중 운영 문서가 15건으로 가장 많습니다. 정비 11건과 안전 7건을 담당 부서에 배분하기 전에 주제가 겹치는 문서를 확인합니다.'
+ }[state.task];
+}
+function maintenanceReport(d){
+ const fields=['가동시간(h)','정비횟수','고장 여부'];
+ const useSelected=fields.every(col=>d.cols?.includes(col))&&d.rows?.length>0;
+ const source=useSelected?d:sampleDefs.find(sample=>sample.id==='maintenance');
+ const [hours,services,status]=fields.map(col=>source.cols.indexOf(col));
+ let failed=0,combined=0,watch=0,routine=0,omitted=0;
+ for(const row of source.rows){
+  if(row[status]==='고장'){failed++;continue;}
+  const h=csvNumber(row[hours]),n=csvNumber(row[services]);
+  if(row[status]!=='정상'||h===null||n===null||h<0||n<0){omitted++;continue;}
+  if(h>=2000&&n<=2)combined++;
+  else if(h>=2000||n<=2)watch++;
+  else routine++;
+ }
+ const urgent=failed+combined,total=urgent+watch+routine;
+ const groups=[['우선 점검',urgent],['관찰 필요',watch],['정기 점검',routine]];
+ const visual=groups.map(([label,value])=>'<div class="example-row"><span>'+label+'</span><div><i style="width:'+(total?100*value/total:0)+'%"></i></div><strong>'+value.toLocaleString()+'건</strong></div>').join('');
+ const basis=useSelected?'선택한 데이터의 기록을 집계했습니다.':'내장 가상 정비 이력 40건을 사용했습니다. 선택한 파일의 내용은 이 집계에 포함되지 않습니다.';
+ return '<div class="guided-page">'+stepLine('results')+header('분석 결과',esc(d.name||d.file)+' · 상태 분류 · '+esc(model(state.model).name),button('모델 변경','go-workflow','secondary'))+
+  '<div class="notice warn">시연용 분류 기준 · 모델 학습 및 추론 미실행</div>'+
+  '<section class="panel demo-report"><h2>정비 이력별 점검 우선순위</h2><p>'+basis+'</p>'+visual+
+  '<h3>왜 우선 점검으로 분류됐나요?</h3><p>분류한 '+total+'건 중 <strong>'+urgent+'건</strong>을 먼저 확인하도록 표시했습니다. 고장이 기록된 '+failed+'건과, 정상 기록 중 가동시간이 2,000시간 이상이면서 정비횟수가 2회 이하인 '+combined+'건입니다.</p>'+
+  '<h3>나머지 기록은 어떻게 나뉘나요?</h3><p>정상 기록 중 두 조건을 하나만 충족한 '+watch+'건은 관찰 대상으로, 두 조건 모두에 해당하지 않는 '+routine+'건은 정기 점검 대상으로 집계했습니다.'+(omitted?' 값이 누락됐거나 형식이 맞지 않은 '+omitted+'건은 분류에서 제외했습니다.':'')+'</p>'+
+  '<h3>다음에 확인할 사항</h3><p>고장 기록은 조치 완료 여부부터 확인하세요. 장시간 가동과 적은 정비횟수가 겹친 기록은 최근 정비일과 운전 부하를 함께 검토하세요. 2,000시간과 2회는 시연을 위한 설정값입니다.</p></section>'+
+  '<div class="demo-return">'+button('다른 데이터로 시작','reset-data','secondary')+(isCsv(d)?button('내 CSV 기초 통계 계산','run-csv','secondary'):'')+'</div></div>';
+}
 function demoResults(d){
  const [name,title,use,labels,values,unit]=examples[state.task];
+ if(state.task==='classify')return maintenanceReport(d);
  const m=model(state.model);
  let visual;
  if(m.id==='whisper'||m.id==='bart'){
@@ -221,9 +260,9 @@ function demoResults(d){
  }else{
   visual=labels.map((label,i)=>'<div class="example-row"><span>'+label+'</span><div><i style="width:'+values[i]/Math.max(...values)*100+'%"></i></div><strong>'+values[i].toLocaleString()+unit+'</strong></div>').join('');
  }
- return '<div class="guided-page">'+stepLine('results')+header('분석 결과 예시',esc(d.name||d.file)+' · '+name+' · '+esc(m.name),button('모델 변경','go-workflow','secondary'))+
-  '<div class="notice warn">시연 예시입니다. 선택한 파일로 모델을 학습하거나 예측하지 않았습니다.</div>'+
-  '<section class="panel demo-report"><h2>'+(m.id==='bart'?'문서 요약 예시':title)+'</h2>'+visual+'<h3>업무에 어떻게 쓸 수 있나요?</h3><p>'+(m.id==='bart'?'긴 보고서의 결정 사항과 후속 일정을 먼저 확인합니다.':use)+'</p></section>'+
+ return '<div class="guided-page">'+stepLine('results')+header('분석 결과',esc(d.name||d.file)+' · '+name+' · '+esc(m.name),button('모델 변경','go-workflow','secondary'))+
+  '<div class="notice warn">시연 데이터 · 아래 수치와 내용은 미리 구성한 시나리오입니다.</div>'+
+  '<section class="panel demo-report"><h2>'+(m.id==='bart'?'문서 요약':title)+'</h2>'+visual+'<h3>결과 해석</h3><p>'+interpretation(m.id)+'</p><h3>업무에 어떻게 쓸 수 있나요?</h3><p>'+(m.id==='bart'?'긴 보고서의 결정 사항과 후속 일정을 먼저 확인합니다.':use)+'</p></section>'+
   '<div class="demo-return">'+button('다른 데이터로 시작','reset-data','secondary')+(isCsv(d)?button('내 CSV 기초 통계 계산','run-csv','secondary'):'')+'</div></div>';
 }
 let demoTimer=null;
@@ -238,7 +277,7 @@ function startPreview(){
  const name=esc(model(state.model).name);
  content.innerHTML='<div class="guided-page">'+stepLine('workflow')+
   '<section class="panel preview-wait"><div role="status"><h1>AI 분석 중 <small>시연</small></h1>'+
-  '<p>'+name+' 모델의 가상 결과 예시를 준비하고 있습니다.</p>'+
+  '<p>'+name+' 모델의 시연 결과를 준비하고 있습니다.</p>'+
   '<div class="preview-track" aria-hidden="true"><i></i></div></div>'+
   button('모델 선택으로 돌아가기','cancel-preview','secondary')+'</section></div>';
  content.focus();
@@ -247,13 +286,13 @@ function startPreview(){
   if(getPage()!=='workflow')return;
   state.result=true;
   go('results');
- },2200);
+ },3300);
 }
 function results(){
  const d=state.dataset;
  if(d&&state.result&&matchingTasks(d,state.model).includes(state.task))return demoResults(d);
  if(isCsv(d)&&d.stats)return csvResults(d);
- return '<div class="guided-page">'+stepLine('results')+header('분석 결과',d?'분석 목적과 모델을 선택하면 결과 예시를 볼 수 있습니다.':'데이터를 선택하면 분석을 시작할 수 있습니다.')+button(d?'분석 모델 선택':'데이터 선택',d?'go-workflow':'go-home')+'</div>';
+ return '<div class="guided-page">'+stepLine('results')+header('분석 결과',d?'분석 목적과 모델을 선택하면 분석 결과를 볼 수 있습니다.':'데이터를 선택하면 분석을 시작할 수 있습니다.')+button(d?'분석 모델 선택':'데이터 선택',d?'go-workflow':'go-home')+'</div>';
 }
 function toast(msg){const t=document.querySelector('#toast');t.textContent=msg;t.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.style.display='none',3600);}
 function getPage(){
