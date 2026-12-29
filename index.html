@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="light">
 <meta name="description" content="데이터 분석 및 AI 모델 탐색 프로토타입">
 <title>Easy Data Analysis | 사내 AI 활용 탐색</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='14' height='14' fill='%237ad0bf'/%3E%3Crect x='18' width='14' height='14' fill='%23eaf7f4'/%3E%3Crect y='18' width='14' height='14' fill='%2342aa9d'/%3E%3Crect x='18' y='18' width='14' height='14' fill='%23087e78'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 <script defer src="app.js"></script>
 </head>
@@ -24,28 +25,30 @@
       <a class="nav-link" data-page="workflow" href="#workflow"><span class="nav-icon" aria-hidden="true">⌘</span> 모델 선택</a>
       <a class="nav-link" data-page="results" href="#results"><span class="nav-icon" aria-hidden="true">▤</span> 분석 결과</a>
       <p class="nav-heading catalog-heading">참고 자료</p>
+      <a class="nav-link" data-page="cases" href="#cases"><span class="nav-icon" aria-hidden="true">◫</span> 범정부·공공 사례집</a>
+      <a class="nav-link" data-page="guide" href="#guide"><span class="nav-icon" aria-hidden="true">▤</span> AI 파일 표준 가이드</a>
       <a class="nav-link" data-page="models" href="#models"><span class="nav-icon" aria-hidden="true">▦</span> AI 모델 둘러보기</a>
     </nav>
     <div class="sidebar-bottom">
       <button id="side-help" class="help-button"><span aria-hidden="true">?</span> 이용 안내</button>
-      <p>프로토타입 · UI 검토용</p>
+      <p>v1.1 프로토타입 · UI 검토용</p>
     </div>
   </aside>
   <div class="workspace">
     <header class="topbar">
       <button class="mobile-menu" id="mobile-menu" aria-expanded="false" aria-controls="sidebar" aria-label="메뉴 열기">☰</button>
       <div class="breadcrumbs"><span>데이터 활용 워크스페이스</span><span class="breadcrumb-divider">/</span><strong id="current-page">데이터 선택</strong></div>
-      <div class="topbar-right"><span class="environment"><span class="status-dot"></span> 시연 환경</span><button class="text-button top-help" id="top-help">도움말 <span aria-hidden="true">↗</span></button></div>
+      <div class="topbar-right"><span class="environment"><span class="status-dot"></span> v1.1 시연 환경</span><button class="text-button top-help" id="top-help">도움말 <span aria-hidden="true">↗</span></button></div>
     </header>
     <main id="content" tabindex="-1"></main>
-    <footer class="footer"><span>Easy Data Analysis</span><span>공개 시연 환경 · 실제 사내자료 사용 금지</span></footer>
+    <footer class="footer"><span>Easy Data Analysis · v1.1</span><span>공개 시연 환경 · 실제 사내자료 사용 금지</span></footer>
   </div>
 </div>
 <dialog id="help-dialog">
-  <div class="dialog-head"><h2>이용 안내</h2><button class="icon-button" id="help-close" aria-label="닫기">×</button></div>
-  <p>파일을 올리거나 샘플 데이터로 분석을 시작하세요.</p>
-  <ol><li>파일 또는 가상 샘플을 선택하고 데이터를 확인하세요.</li><li>분석 모델 선택을 누르고 업무에 맞는 질문과 모델을 고르세요.</li><li>데이터 분석하기를 누르고 결과와 업무 활용 방법을 확인하세요.</li></ol>
-  <div class="notice">이 사이트는 공개 프로토타입입니다. 실제 사내자료, 개인정보, 인증정보는 사용하지 마세요. CSV 통계는 브라우저에서 계산합니다. AI 결과는 모두 미리 만든 예시입니다.</div>
+  <div class="dialog-head"><h2>이용 안내 (v1.1)</h2><button class="icon-button" id="help-close" aria-label="닫기">×</button></div>
+  <p>파일을 올리거나 범정부·공공기관 사례를 선택해 AI 분석 가이드와 보고서 대시보드를 확인하세요.</p>
+  <ol><li>CSV, HWPX, DOCX, PPTX, JSON, MD, HTML 등 업무 파일이나 사례집 샘플을 선택하세요.</li><li>분석 목적과 추천 모델을 확인하고 데이터·모델 적합 근거를 살펴보세요.</li><li>보고서용 대시보드 차트·요약표를 확인하고 Markdown/CSV/JSON으로 추출해 보세요.</li></ol>
+  <div class="notice">이 사이트는 공개 프로토타입(v1.1)입니다. 실제 사내자료, 개인정보, 인증정보는 사용하지 마세요. CSV 기초 통계와 HTML 표→CSV 추출은 브라우저에서 직접 처리되며, AI 분석 결과는 시연용 가이드 예시입니다.</div>
   <button class="primary-button" id="help-done">확인</button>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
