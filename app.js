@@ -106,67 +106,247 @@ const sampleDefs = [
   }
 ];
 
-/* 범정부·공공 사례 — "이런 데이터를 넣어서 → 이런 결과를 얻었다" 초간단 인사이트 전용 */
+/* 공공기관 실제 사례 8건 + 우리 팀 2건 — "넣은 데이터(파일·원본) → 중간 처리 → 얻은 결과" */
 const publicCases = [
   {
-    id:'gov-civil',
-    category:'범정부',badge:'gov',aiLabel:'문서 요약·분류 AI',
-    title:'민원·업무 문서 자동 분류와 3줄 요약',
-    inputText:'한글(HWPX)·PDF 민원 보고서 33건',
-    outputText:'운영 15 · 정비 11 · 안전 7건 자동 분류 + 핵심 요약',
-    task:'text',modelId:'bert',
+    id:'kogas-demand',
+    category:'에너지·설비',badge:'public',org:'한국가스공사',aiLabel:'추세 예측 AI',
+    title:'천연가스 배관망 수요·송출량 예측',
+    inputText:'배관망 일별 기온·송출량·압력 이력',
+    outputText:'피크 송출 구간 사전 예측 → 배관망 운영 최적화',
+    task:'forecast',modelId:'chronos',
     customDataset:{
-      id:'gov-civil-data',name:'범정부 민원·보고서 예시',file:'gov_civil_docs.json',ext:'json',sample:true,
-      cols:['문서ID','분야','원본형식','핵심내용'],
+      id:'kogas-data',name:'천연가스 배관망 운영 이력 (시연 샘플)',file:'kogas_pipeline_demand.csv',ext:'csv',sample:true,
+      cols:['기준월','평균기온(°C)','배관압력(MPa)','송출량(만톤)'],
       rows:[
-        ['DOC-01','운영','HWPX','정기점검 일정 및 보고 기한 안내'],
-        ['DOC-02','안전','PDF','현장 안전수칙 및 위험요인 점검'],
-        ['DOC-03','정비','DOCX','펌프 교체 및 예비 부품 재고 확인'],
-        ['DOC-04','운영','HWPX','월간 실적 집계 및 협업 부서 공유'],
-        ['DOC-05','정비','PPTX','고장 이력 정리 및 예방정비 계획']
+        ['2025-11','9.4','6.2','312'],
+        ['2025-12','1.8','6.5','428'],
+        ['2026-01','-2.1','6.8','465'],
+        ['2026-02','0.5','6.6','430']
       ],
-      tasks:['text']
+      tasks:['forecast','predict']
+    },
+    processSteps:[
+      ['시계열 정렬·변수 추출','기준월, 평균기온, 배관압력, 송출량 4개 열을 시간순으로 정리'],
+      ['계절·기온 패턴 학습','동절기 기온 하락과 송출량 급증 패턴을 시계열 모델로 예측'],
+      ['피크 구간 도출','향후 3개월 예상 송출량과 피크 시점을 보고서 차트로 출력']
+    ],
+    resultOverride:{
+      title:'배관망 예상 송출량 추이 (시연 예시)',
+      labels:['현재','1개월 후','2개월 후','3개월 후'],values:[410,455,480,390],unit:'만톤',
+      kpi1:['참고 기관','한국가스공사','시연용 가상 수치'],
+      kpi2:['예상 피크','2개월 후 · 480만톤','현재 대비 +17.1%'],
+      oneLine:'2개월 후 송출량이 480만톤으로 정점을 기록할 전망입니다. 기온 급강하 구간에 맞춰 배관 압력과 예비 물량을 선제 조정할 수 있습니다.'
     }
   },
   {
-    id:'gov-safety',
-    category:'범정부',badge:'gov',aiLabel:'이상 찾기 AI',
-    title:'시설 센서 기록에서 이상 시간대 자동 포착',
-    inputText:'시간별 온도·압력·전력 계측표 (CSV)',
-    outputText:'이상 13건 중 12시 집중(8건) 포착 → 우선 점검 시간 확정',
-    task:'anomaly',modelId:'isolation',sampleId:'operation'
+    id:'kepco-equip',
+    category:'에너지·설비',badge:'public',org:'한국전력공사',aiLabel:'XGBoost · 열화상 AI',
+    title:'노후 배전설비 고장 예측 및 교체 우선순위',
+    inputText:'설비 사용연수·정비이력 표 + 열화상 판독값',
+    outputText:'교체 시점·투자 우선순위 도출, 진단 효율 향상',
+    task:'classify',modelId:'xgb',
+    customDataset:{
+      id:'kepco-equip-data',name:'배전설비 진단 이력 (시연 샘플)',file:'kepco_distribution_diag.csv',ext:'csv',sample:true,
+      cols:['설비ID','사용연수','열화상최고(°C)','판정등급'],
+      rows:[
+        ['TR-104','19년','84.2','주의'],
+        ['TR-211','24년','96.5','긴급'],
+        ['TR-308','8년','51.0','정상'],
+        ['TR-415','22년','91.8','긴급']
+      ],
+      tasks:['classify','predict']
+    },
+    processSteps:[
+      ['이력·열화상 결합','설비 사용연수·정비이력 표와 열화상 최고온도 수치를 통합'],
+      ['고장 위험도 분류','XGBoost로 노후도·과열 조합의 고장 가능성을 점수화'],
+      ['교체 우선순위화','긴급 교체·추적 관찰·정상 3단계로 나누어 투자 순위 산출']
+    ],
+    resultOverride:{
+      title:'노후 설비 교체 우선순위 (시연 예시)',
+      labels:['긴급 교체','추적 관찰','정상 유지'],values:[9,18,53],unit:'대',
+      kpi1:['참고 기관','한국전력공사','전체 80대 시연 기준'],
+      kpi2:['긴급 교체 대상','9대 (11.3%)','고온·장기노후 중첩 설비'],
+      oneLine:'80대 중 20년 이상 노후와 열화상 과열이 겹친 9대를 우선 교체 대상으로 선별했습니다.'
+    }
   },
   {
-    id:'pub-energy',
-    category:'공공기관',badge:'public',aiLabel:'XGBoost',
-    title:'설비별 다음 전력 사용량 예측과 피크 비교',
-    inputText:'설비 가동시간·유량·전력 이력 (CSV)',
-    outputText:'1호기 82kWh 피크 예측 → 2호기 대비 28% 차이 확인',
-    task:'predict',modelId:'xgb',sampleId:'operation'
+    id:'kwater-rag',
+    category:'문서·행정',badge:'gov',org:'한국수자원공사',aiLabel:'사내망 RAG · AI-OCR',
+    title:'사규·업무기준 HWP/PDF 출처 기반 검색',
+    inputText:'사규집·업무기준·게시판 (HWP, PDF)',
+    outputText:'원문 출처 링크 포함 업무 검색 (2개월 3.6만 건 활용)',
+    task:'text',modelId:'bert',
+    customDataset:{
+      id:'kwater-rag-data',name:'사규·업무기준 문서 (시연 샘플)',file:'kwater_rules_2026.hwpx',ext:'hwpx',sample:true,
+      textPreview:'[문서명] 시설물 안전점검 업무기준 (2026년 현행)\n[제12조 정기점검 주기] 1종 시설물은 반기 1회 이상 정밀점검을 실시한다.\n[제14조 결과보고] 점검 완료 후 15일 이내 안전관리부서에 제출한다.',
+      textLength:14200,
+      cols:[],rows:[],
+      tasks:['text']
+    },
+    processSteps:[
+      ['AI-OCR·구조화 파싱','HWP·PDF 사규에서 조항 제목과 표를 깨짐 없이 텍스트로 추출'],
+      ['현행 기준 인덱싱','조항별 문단과 원문 링크·시행일 메타데이터를 RAG DB에 적재'],
+      ['출처 기반 응답','직원 질문에 맞는 조항만 검색해 원문 링크와 함께 답변 생성']
+    ],
+    resultOverride:{
+      title:'사내 문서 유형별 검색 활용 비중 (시연 예시)',
+      labels:['사규·규정','업무기준','설비매뉴얼'],values:[48,32,20],unit:'%',
+      kpi1:['참고 기관','한국수자원공사','사내망 RAG 도입 사례'],
+      kpi2:['최다 검색 문서','사규·규정 (48%)','원문 출처 링크 함께 제시'],
+      oneLine:'현행 사규와 업무기준을 조항 단위로 구조화해 직원 질의 시 근거 조항과 원문 링크를 바로 제시합니다.'
+    }
   },
   {
-    id:'pub-vision',
-    category:'공공기관',badge:'public',aiLabel:'사진 분석 AI',
-    title:'현장 점검 사진 중 확인 필요한 사진만 골라내기',
-    inputText:'현장 설비 외관 점검 사진 25장',
-    outputText:'정상 18장 제외 → 확인 필요 7장만 추려 검토 시간 72% 절감',
+    id:'khnp-eng',
+    category:'문서·행정',badge:'gov',org:'한국수력원자력',aiLabel:'생성형 AI',
+    title:'엔지니어링 기술문서 통합 검토 지원',
+    inputText:'원전 설비 설계·점검 기술문서 (PDF, DOCX)',
+    outputText:'기술 기준 대조·요약 자동화로 안전성 검토 지원',
+    task:'text',modelId:'bart',
+    customDataset:{
+      id:'khnp-data',name:'엔지니어링 기술검토 문서 (시연 샘플)',file:'khnp_engineering_spec.pdf',ext:'pdf',sample:true,
+      textPreview:'[기술검토서] 계통 밸브 교체 사양 검토\n- 적용 기준: 압력등급 Class 600 이상, 내진등급 1등급\n- 과거 이력: 2024년 동일 모델 패킹 마모 사례 2건 확인\n- 검토 의견: 교체 전 시트 누설 시험 항목 필수 포함',
+      textLength:28500,
+      cols:[],rows:[],
+      tasks:['text']
+    },
+    processSteps:[
+      ['기술문서 정제','방대한 설계·정비 이력 문서에서 설비 사양과 과거 결함 항목 분리'],
+      ['유사 사례 대조','생성형 AI가 신규 검토서와 과거 유사 기술문서를 자동 비교'],
+      ['검토 요약 생성','누락된 시험 기준과 과거 결함 이력을 체크리스트로 요약 출력']
+    ],
+    resultOverride:{
+      title:'기술문서 AI 지원 업무 비중 (시연 예시)',
+      labels:['과거이력 조회','사양 기준 대조','검토서 초안요약'],values:[44,35,21],unit:'%',
+      kpi1:['참고 기관','한국수력원자력','엔지니어링 통합지원 사례'],
+      kpi2:['핵심 활용','과거이력 조회 (44%)','기술 기준 누락 사전 방지'],
+      oneLine:'과거 설비 이력과 설계 사양을 자동 대조해 엔지니어의 검토 누락을 줄이고 문서 작성 시간을 단축합니다.'
+    }
+  },
+  {
+    id:'keco-doc',
+    category:'문서·행정',badge:'gov',org:'한국환경공단',aiLabel:'서류 판독 AI',
+    title:'폐기물 인·허가 서류 자동 판독 및 입력',
+    inputText:'비정형 인·허가 신청서·증빙 서류 (PDF, 스캔)',
+    outputText:'핵심 항목 자동 추출 및 업무 시스템 입력 자동화',
+    task:'text',modelId:'bert',
+    customDataset:{
+      id:'keco-data',name:'인·허가 신청 서류 (시연 샘플)',file:'keco_permit_scan.pdf',ext:'pdf',sample:true,
+      cols:['서류번호','업체명','폐기물코드','허가용량(톤)','판독상태'],
+      rows:[
+        ['P-2026-01','(주)그린환경','51-03-01','120','자동입력 완료'],
+        ['P-2026-02','한빛자원','51-04-02','85','자동입력 완료'],
+        ['P-2026-03','서해처리','51-03-01','210','담당자 확인']
+      ],
+      tasks:['text']
+    },
+    processSteps:[
+      ['문서 레이아웃 인식','스캔된 인·허가 서류에서 업체명·코드·용량 위치 자동 탐지'],
+      ['항목 추출·검증','추출한 숫자와 코드 형식을 기준 테이블과 자동 대조'],
+      ['시스템 자동 입력','정상 건은 바로 등록하고 불확실한 건만 담당자 확인으로 분리']
+    ],
+    resultOverride:{
+      title:'인·허가 서류 자동 처리 현황 (시연 예시)',
+      labels:['자동입력 완료','담당자 재확인','서류 보완요청'],values:[78,15,7],unit:'%',
+      kpi1:['참고 기관','한국환경공단','서류 판독·자동 입력 사례'],
+      kpi2:['자동 처리율','78%','반복 수기 입력 대폭 감소'],
+      oneLine:'전체 서류의 78%를 자동 판독해 시스템에 입력하고, 필기·스캔이 흐린 15%만 담당자가 검토합니다.'
+    }
+  },
+  {
+    id:'kepco-care',
+    category:'안전·영상',badge:'public',org:'한국전력공사',aiLabel:'이상 탐지 AI',
+    title:'전력·통신·수도 패턴 기반 1인가구 이상 감지',
+    inputText:'시간대별 전력·통신·수도 사용 계측표 (CSV)',
+    outputText:'평소와 다른 급감 패턴 감지 → 안부 확인 알림',
+    task:'anomaly',modelId:'isolation',
+    customDataset:{
+      id:'kepco-care-data',name:'생활 계측 패턴 (시연 샘플)',file:'kepco_life_pattern.csv',ext:'csv',sample:true,
+      cols:['가구ID','일전력(kWh)','통신활동','수도사용(L)','패턴상태'],
+      rows:[
+        ['H-1021','4.2','정상','145','정상'],
+        ['H-1048','0.3','48시간 없음','0','이상 감지'],
+        ['H-1093','3.8','정상','120','정상']
+      ],
+      tasks:['anomaly']
+    },
+    processSteps:[
+      ['다종 계측 결합','전력·통신·수도 3종 사용량을 가구별 시간 단위로 결합'],
+      ['평소 패턴 대비 분석','비지도 이상탐지 모델로 평소 대비 급감·무활동 구간 포착'],
+      ['우선 확인 알림','위험 신호 가구만 복지 담당자에게 자동 알림 발송']
+    ],
+    resultOverride:{
+      title:'계측 패턴 상태 분류 결과 (시연 예시)',
+      labels:['정상 활동','관심 관찰','이상 알림'],values:[86,10,4],unit:'%',
+      kpi1:['참고 기관','한국전력공사','1인가구 안부 확인 사례'],
+      kpi2:['이상 감지','4% 집중 확인','불필요한 전수 전화 절감'],
+      oneLine:'장비 설치 없이 전력·통신·수도 패턴 변화만으로 이상 징후 4%를 선별해 복지 담당자에게 알립니다.'
+    }
+  },
+  {
+    id:'ex-road',
+    category:'안전·영상',badge:'public',org:'한국도로공사',aiLabel:'비전 AI · LiDAR',
+    title:'주행 영상·LiDAR 기반 도로 파손 사전 탐지',
+    inputText:'순찰 차량 주행 영상 + LiDAR 센서 데이터',
+    outputText:'도로 균열·포트홀 자동 검출 및 보수 우선순위 도출',
     task:'image',modelId:'yolo',
     customDataset:{
-      id:'pub-vision-data',name:'현장 점검 사진 예시',file:'inspection_photos.json',ext:'png',sample:true,
-      cols:['사진ID','설비','위치','판별 결과'],
+      id:'ex-road-data',name:'도로 점검 영상 목록 (시연 샘플)',file:'ex_highway_frames.png',ext:'png',sample:true,
+      cols:['구간','촬영시각','검출유형','위험등급'],
       rows:[
-        ['IMG-01','펌프','1구역','정상'],
-        ['IMG-02','배관','1구역','확인 필요'],
-        ['IMG-03','밸브','2구역','정상'],
-        ['IMG-04','모터','2구역','판단 보류'],
-        ['IMG-05','배관','3구역','확인 필요']
+        ['경부선 142km','09:12','포트홀','즉시 보수'],
+        ['경부선 148km','09:18','표면 균열','관찰'],
+        ['경부선 153km','09:24','정상 노면','정상']
       ],
       tasks:['image']
+    },
+    processSteps:[
+      ['영상 프레임 추출','순찰 차량 주행 영상과 LiDAR 깊이 정보를 위치좌표와 매칭'],
+      ['결함 객체 탐지','YOLO 비전 모델로 포트홀·균열 위치와 크기를 자동 판독'],
+      ['보수 우선순위화','즉시 보수·관찰·정상으로 분류해 현장 보수팀에 전달']
+    ],
+    resultOverride:{
+      title:'구간별 도로 상태 자동 판독 (시연 예시)',
+      labels:['정상 구간','관찰 필요','즉시 보수'],values:[79,15,6],unit:'%',
+      kpi1:['참고 기관','한국도로공사','영상·LiDAR 사전 탐지 사례'],
+      kpi2:['즉시 보수','6% 자동 검출','육안 점검 누락 최소화'],
+      oneLine:'주행 영상에서 즉시 보수가 필요한 포트홀 6% 구간을 자동 검출해 보수 우선순위를 제공합니다.'
+    }
+  },
+  {
+    id:'iiac-ops',
+    category:'안전·영상',badge:'public',org:'인천국제공항공사',aiLabel:'머신러닝 · 관제 AI',
+    title:'공항 혼잡도 실시간 예측 및 셔틀 통합안전관제',
+    inputText:'구역별 센서 계측 · 셔틀트레인 운행 관제 데이터',
+    outputText:'시간대별 혼잡도 사전 예측 및 운행 이상 조기 경보',
+    task:'predict',modelId:'xgb',
+    customDataset:{
+      id:'iiac-data',name:'터미널 혼잡·관제 이력 (시연 샘플)',file:'iiac_terminal_sensor.csv',ext:'csv',sample:true,
+      cols:['시간대','출국장구역','대기인원(명)','예상대기(분)'],
+      rows:[
+        ['07:00','제1터미널 3번','410','18분'],
+        ['08:00','제1터미널 3번','680','31분'],
+        ['09:00','제1터미널 3번','520','22분']
+      ],
+      tasks:['predict','anomaly']
+    },
+    processSteps:[
+      ['센서·운항 연계','출국장 인원 센서와 항공편 출발 스케줄을 시간대별로 결합'],
+      ['혼잡도 예측','머신러닝 모델로 1~3시간 뒤 구역별 대기 인원과 시간 예측'],
+      ['인력·안전 배치','혼잡 집중 시간대에 보안검색 인력을 선제 배치']
+    ],
+    resultOverride:{
+      title:'시간대별 예상 대기 시간 (시연 예시)',
+      labels:['07시','08시(피크)','09시','10시'],values:[18,31,22,14],unit:'분',
+      kpi1:['참고 기관','인천국제공항공사','혼잡도 예측·관제 사례'],
+      kpi2:['혼잡 피크','08시 · 31분','인력 선제 배치 기준'],
+      oneLine:'08시 출국장 대기 시간이 31분으로 정점에 달할 것으로 예측되어 07시 30분부터 인력 분산이 가능합니다.'
     }
   },
   {
     id:'team-maint',
-    category:'우리 팀',badge:'team',aiLabel:'XGBoost',
+    category:'우리 팀',badge:'team',org:'우리 팀 샘플',aiLabel:'XGBoost',
     title:'정비 이력으로 먼저 점검할 설비 뽑기',
     inputText:'설비 가동시간·정비횟수·고장 이력 40건',
     outputText:'우선 점검 11건 자동 선별 + 보고서용 요약표 생성',
@@ -174,7 +354,7 @@ const publicCases = [
   },
   {
     id:'team-forecast',
-    category:'우리 팀',badge:'team',aiLabel:'추세 예측 AI',
+    category:'우리 팀',badge:'team',org:'우리 팀 샘플',aiLabel:'추세 예측 AI',
     title:'월별 입출하 이력으로 다음 3개월 물량 예측',
     inputText:'36개월 입고·출고·재고 이력 (CSV)',
     outputText:'2개월 후 11,400배럴 피크 예측 → 재고·입고 일정 선제 검토',
@@ -374,6 +554,9 @@ function svgLineChart(labels,values,unit){
 
 function buildResultData(d){
   const m=getModel(state.model);
+  if(state.caseRef?.resultOverride){
+    return {...state.caseRef.resultOverride,m};
+  }
   if(state.task==='classify'){
     const fields=['가동시간(h)','정비횟수','고장 여부'];
     const useSel=fields.every(c=>d.cols?.includes(c))&&d.rows?.length>0;
@@ -392,7 +575,7 @@ function buildResultData(d){
     return {
       title:'점검 우선순위 결과',
       labels:['우선 점검','관찰 필요','정기 점검'],values:[urgent,watch,norm],unit:'건',
-      kpi1:['전체 분석',total+'건',d.name||d.file],
+      kpi1:['전체 분석',total+'건',d.file||d.name],
       kpi2:['먼저 확인할 대상',urgent+'건','전체의 '+(total?(urgent/total*100).toFixed(1):'0')+'%'],
       oneLine:'고장 이력('+fail+'건)과 장시간 가동·저정비('+comb+'건)를 합친 '+urgent+'건을 먼저 점검하면 됩니다.',
       m
@@ -402,49 +585,49 @@ function buildResultData(d){
     forecast:{
       title:'향후 3개월 예상 출하량',
       labels:['현재','다음 달','2개월 후','3개월 후'],values:[10200,10800,11400,9800],unit:'배럴',
-      kpi1:['분석 이력',(d.rows?.length||36)+'개월',d.name||d.file],
+      kpi1:['분석 이력',(d.rows?.length||36)+'개월',d.file||d.name],
       kpi2:['가장 높은 달','11,400배럴','2개월 후 정점 예상'],
       oneLine:'2개월 후 출하량이 11,400배럴로 가장 높고 그다음 달 1,600배럴 줄어들 전망입니다. 재고 여유를 미리 확인하세요.'
     },
     anomaly:{
       title:'시간대별 이상 감지 건수',
       labels:['09시','12시','15시'],values:[2,8,3],unit:'건',
-      kpi1:['이상 감지','총 13건',d.name||d.file],
+      kpi1:['이상 감지','총 13건',d.file||d.name],
       kpi2:['가장 많이 몰린 시간','12시 · 8건','전체의 61.5% 집중'],
       oneLine:'이상이 12시 구간에 집중(8건)되어 있습니다. 해당 시간의 운전 일지와 부하 변동을 먼저 확인해 보세요.'
     },
     predict:{
       title:'설비별 예상 전력 사용량',
       labels:['1호기','2호기','3호기'],values:[82,64,73],unit:'kWh',
-      kpi1:['예측 대상','3개 호기',d.name||d.file],
+      kpi1:['예측 대상','3개 호기',d.file||d.name],
       kpi2:['최고 예상치','1호기 · 82kWh','2호기보다 18kWh 높음'],
       oneLine:'1호기 예상 사용량(82kWh)이 2호기보다 28% 높습니다. 가동시간과 부하 편차를 함께 점검하면 좋습니다.'
     },
     cluster:{
       title:'비슷한 특성 그룹 분포',
       labels:['유형 A','유형 B','유형 C'],values:[18,12,9],unit:'건',
-      kpi1:['전체 항목','39건',d.name||d.file],
+      kpi1:['전체 항목','39건',d.file||d.name],
       kpi2:['가장 큰 그룹','유형 A · 18건','전체의 46.2%'],
       oneLine:'비슷한 조건의 항목 39건을 3개 그룹으로 묶었습니다. 유형 A부터 공통 점검 기준을 세우면 효율적입니다.'
     },
     text:{
       title:'문서 주제별 자동 분류',
       labels:['운영','정비','안전'],values:[15,11,7],unit:'건',
-      kpi1:['분류 문서','총 33건',d.name||d.file],
+      kpi1:['분류 문서','총 33건',d.file||d.name],
       kpi2:['가장 많은 주제','운영 · 15건','전체의 45.5%'],
       oneLine:m.id==='bart'?'핵심 요약: “다음 주 월요일 2호기 정기 점검 진행, 설비팀은 금요일까지 점검표 공유”':'운영 문서가 15건으로 가장 많습니다. 주제별로 담당 부서에 바로 배분할 수 있어요.'
     },
     image:{
       title:'현장 사진 자동 판별',
       labels:['정상','확인 필요','판단 보류'],values:[18,5,2],unit:'장',
-      kpi1:['전체 사진','25장',d.name||d.file],
+      kpi1:['전체 사진','25장',d.file||d.name],
       kpi2:['직접 볼 사진','7장만 확인','검토량 72% 절감'],
       oneLine:'정상 18장을 빼고 확인 필요 5장·보류 2장만 먼저 보시면 검토 시간을 크게 줄일 수 있습니다.'
     },
     audio:{
       title:'회의 녹취 핵심 구간',
       labels:['일정·점검','담당 배정','참고 논의'],values:[4,3,5],unit:'구간',
-      kpi1:['정리 구간','12구간',d.name||d.file],
+      kpi1:['정리 구간','12구간',d.file||d.name],
       kpi2:['핵심 발화','09:10 점검 일정','담당·일정 자동 추출'],
       oneLine:'“09:10 — 다음 주 월요일 2호기 정기 점검 진행” 등 주요 결정 구간을 회의록으로 정리했습니다.'
     }
@@ -452,7 +635,48 @@ function buildResultData(d){
   return {...map,m};
 }
 
-/* 3. 결과 화면 — 큰 숫자 3개 + 1줄 결론 + 차트 & 요약표 + 접힌 상세 */
+function inputSnapshotHtml(d){
+  const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':''].filter(Boolean).join(' · ');
+  let body='';
+  if(d.cols?.length&&d.rows?.length){
+    const showCols=d.cols.slice(0,4);
+    const moreCols=d.cols.length>4?'<span class="snapshot-meta">상위 3행 · '+(d.cols.length)+'개 열 중 4개 표시</span>':'<span class="snapshot-meta">실제 입력 데이터 상위 3행</span>';
+    body='<div class="mini-table-wrap"><table><thead><tr>'+showCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+      d.rows.slice(0,3).map(r=>'<tr>'+showCols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table></div>'+moreCols;
+  }else if(d.textPreview){
+    body='<pre class="mini-doc">'+esc(d.textPreview.slice(0,320))+(d.textPreview.length>320?'\n…':'')+'</pre><span class="snapshot-meta">원본 문서 앞부분 발췌</span>';
+  }else{
+    body='<div class="mini-doc">파일명: '+esc(d.file||d.name)+'\n형식: '+esc((d.ext||'').toUpperCase())+(d.size?'\n크기: '+esc(d.size):'')+'\n상태: 파일 구조 확인 완료 (비정형·멀티모달)</div>';
+  }
+  return '<section class="card input-snapshot">'+
+    '<span class="stage-tag"><i>1</i>들어간 원본 데이터</span>'+
+    '<div class="snapshot-head"><span class="file-chip"><span>'+esc((d.ext||'FILE').toUpperCase())+'</span>'+esc(d.file||d.name)+'</span><span class="snapshot-meta">'+esc(meta)+'</span></div>'+
+    body+
+  '</section>';
+}
+
+function processStepsFor(d,rep){
+  if(state.caseRef?.processSteps)return state.caseRef.processSteps;
+  const colText=d.cols?.length?d.cols.slice(0,4).join(', ')+' 열을 읽어 수치·상태 정리':(d.ext||'').toUpperCase()+' 파일에서 텍스트·핵심 항목 추출';
+  const mid={
+    classify:rep.m.name+' 모델로 고장·장시간 가동·저정비 조건을 종합해 우선순위 분류',
+    forecast:rep.m.name+' 모델로 과거 시계열 증감 흐름과 계절 패턴을 예측',
+    anomaly:rep.m.name+' 모델로 평상시 범위를 벗어난 이상 시간대·기록을 탐지',
+    predict:rep.m.name+' 모델로 입력 변수별 영향도를 계산해 목표 수치를 예측',
+    cluster:rep.m.name+' 모델로 수치 특성이 비슷한 대상끼리 3개 유형으로 군집화',
+    text:rep.m.name+' 모델로 문단 주제를 분류하고 핵심 일정·담당 내용을 요약',
+    image:rep.m.name+' 모델로 사진 내 결함·확인 필요 영역을 자동 판별',
+    audio:rep.m.name+' 모델로 음성을 텍스트로 변환하고 주요 결정 발화를 추출'
+  }[state.task]||(rep.m.name+' 모델로 데이터 패턴을 분석');
+  return [
+    ['데이터 읽기·정제',colText],
+    ['AI 분석 ('+rep.m.name+')',mid],
+    ['결과·요약표 정리',rep.labels.join('·')+' 기준으로 집계해 보고서용 차트·표 생성']
+  ];
+}
+
+/* 3. 결과 화면 — ① 들어간 데이터 → ② AI 중간 처리 과정 → ③ 산출 결과 */
 function resultsView(){
   const d=state.dataset;
   if(!d||!state.result)return homeView();
@@ -464,12 +688,25 @@ function resultsView(){
     return '<tr><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td><td><div class="share-bar"><div class="share-track"><i style="width:'+pct+'%;background:'+palette[i%palette.length]+'"></i></div><span class="num" style="min-width:40px">'+pct+'%</span></div></td></tr>';
   }).join('');
 
+  const steps=processStepsFor(d,rep);
+  const processHtml='<section class="card process-panel">'+
+    '<span class="stage-tag"><i>2</i>AI가 처리한 중간 과정</span>'+
+    '<div class="process-steps">'+steps.map(([t,desc],i)=>
+      '<div class="proc-step"><span class="proc-num">'+(i+1)+'</span><div><strong>'+esc(t)+'</strong><p>'+esc(desc)+'</p></div></div>'
+    ).join('')+'</div></section>';
+
   const topAction=state.caseRef
     ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 범정부 사례로</button>'
     : '<button type="button" class="secondary-button" data-action="go" data-id="setup">질문 바꾸기</button>';
 
+  const subtitle=state.caseRef
+    ? '['+state.caseRef.org+'] '+state.caseRef.title+' · 실제 기관 사례를 참고한 시연용 가상 수치'
+    : (d.file||d.name)+' · 시연 결과';
+
   return stepsBar('results')+
-    '<div class="page-head"><div><h1>'+esc(rep.title)+'</h1><p>'+esc(state.caseRef?'['+state.caseRef.category+' 사례] '+state.caseRef.title:d.name||d.file)+' · 시연 결과</p></div>'+topAction+'</div>'+
+    '<div class="page-head"><div><h1>'+esc(rep.title)+'</h1><p>'+esc(subtitle)+'</p></div>'+topAction+'</div>'+
+    '<div class="trace-section">'+inputSnapshotHtml(d)+processHtml+'</div>'+
+    '<div class="flow-down" aria-hidden="true">↓ 위 데이터와 분석 과정을 거쳐 나온 결과</div>'+
     '<div class="summary-hero">'+
       '<div class="stat-card"><small>'+esc(rep.kpi1[0])+'</small><strong>'+esc(rep.kpi1[1])+'</strong><span>'+esc(rep.kpi1[2])+'</span></div>'+
       '<div class="stat-card accent"><small>'+esc(rep.kpi2[0])+'</small><strong>'+esc(rep.kpi2[1])+'</strong><span>'+esc(rep.kpi2[2])+'</span></div>'+
@@ -486,9 +723,9 @@ function resultsView(){
           '<button type="button" class="secondary-button" data-action="export-json">JSON 저장</button>'+
         '</div></section>'+
     '</div>'+
-    '<details class="fold-box"><summary><span>이 AI 모델은 왜 추천됐나요? (학습 방식 · 근거 보기)</span></summary><div class="fold-body"><div class="detail-grid">'+
-      '<div class="detail-item"><small>데이터와의 궁합 (참고 94%)</small><p>'+esc(rep.m.easy)+'</p></div>'+
-      '<div class="detail-item"><small>어떻게 학습했나요?</small><p>'+esc(rep.m.learning)+'</p></div>'+
+    '<details class="fold-box"><summary><span>AI 모델 상세 정보 (학습 방식 · 경량 버전 기준)</span></summary><div class="fold-body"><div class="detail-grid">'+
+      '<div class="detail-item"><small>적합 이유</small><p>'+esc(rep.m.easy)+'</p></div>'+
+      '<div class="detail-item"><small>학습 방식</small><p>'+esc(rep.m.learning)+'</p></div>'+
       '<div class="detail-item"><small>경량·버전 기준</small><p>'+esc(rep.m.version)+'</p></div>'+
     '</div></div></details>'+
     '<div class="bottom-actions">'+
@@ -497,29 +734,30 @@ function resultsView(){
     '</div>';
 }
 
-/* 4. 범정부 사례 — "이런 데이터 → 이런 결과" 초간단 인사이트 전용 */
+/* 4. 범정부·공공기관 실제 사례 — "넣은 데이터(파일) → 얻은 결과" 인사이트 전용 */
 function casesView(){
-  const filters=['전체','범정부','공공기관','우리 팀'];
+  const filters=['전체','에너지·설비','문서·행정','안전·영상','우리 팀'];
   const list=publicCases.filter(c=>state.caseFilter==='전체'||c.category===state.caseFilter);
-  return '<div class="page-head"><div><h1>범정부·공공기관은 이렇게 썼어요</h1><p>어떤 데이터를 넣어서 어떤 결과를 얻었는지 한눈에 보세요.</p></div></div>'+
+  return '<div class="page-head"><div><h1>타 공공기관은 이렇게 활용했어요</h1><p>에너지·설비·안전 공공기관이 어떤 데이터를 넣어 어떤 결과를 얻었는지 한눈에 보세요.</p></div></div>'+
     '<section class="card trend-bar-card">'+
-      '<div class="trend-head"><strong>공공기관이 많이 쓴 AI 분야</strong><span>참고 추이 요약</span></div>'+
+      '<div class="trend-head"><strong>공공기관 AI 활용 추이 요약</strong><span>기술마켓·행안부 사례 기준</span></div>'+
       '<div class="stacked-bar" aria-hidden="true"><i style="width:45%;background:#087e78"></i><i style="width:26%;background:#2a648b"></i><i style="width:16%;background:#4ca69a"></i><i style="width:13%;background:#d49228"></i></div>'+
-      '<div class="trend-legend"><span><i style="background:#087e78"></i>예측·분류 (XGBoost 등) 45%</span><span><i style="background:#2a648b"></i>문서 요약·검색(RAG) 26%</span><span><i style="background:#4ca69a"></i>추세 예측 16%</span><span><i style="background:#d49228"></i>이상·사진 13%</span></div>'+
+      '<div class="trend-legend"><span><i style="background:#087e78"></i>예측·분류 45%</span><span><i style="background:#2a648b"></i>문서 검색·판독(RAG) 26%</span><span><i style="background:#4ca69a"></i>수요·추세 예측 16%</span><span><i style="background:#d49228"></i>영상·이상탐지 13%</span></div>'+
     '</section>'+
     '<div class="filter-row">'+filters.map(f=>'<button type="button" class="filter-pill '+(state.caseFilter===f?'active':'')+'" data-action="case-filter" data-id="'+f+'">'+f+'</button>').join('')+'</div>'+
-    '<div class="insight-grid">'+list.map(c=>
-      '<article class="card insight-card">'+
-        '<div class="card-tags"><span class="tag '+c.badge+'">'+esc(c.category)+'</span><span class="tag ai">'+esc(c.aiLabel)+'</span></div>'+
+    '<div class="insight-grid">'+list.map(c=>{
+      const fname=c.customDataset?.file||(sampleDefs.find(s=>s.id===c.sampleId)?.file)||'';
+      return '<article class="card insight-card">'+
+        '<div class="card-tags"><span class="tag '+c.badge+'">'+esc(c.org)+'</span><span class="tag ai">'+esc(c.aiLabel)+'</span></div>'+
         '<h3>'+esc(c.title)+'</h3>'+
         '<div class="io-flow">'+
-          '<div class="io-box in"><small>넣은 데이터</small>'+esc(c.inputText)+'</div>'+
+          '<div class="io-box in"><small>넣은 데이터</small>'+esc(c.inputText)+(fname?'<div><span class="case-file-line">'+esc(fname)+'</span></div>':'')+'</div>'+
           '<div class="io-arrow" aria-hidden="true">→</div>'+
           '<div class="io-box out"><small>얻은 결과</small>'+esc(c.outputText)+'</div>'+
         '</div>'+
-        '<div class="card-btn"><button type="button" class="secondary-button" data-action="open-case" data-id="'+c.id+'">결과 화면 보기 →</button></div>'+
-      '</article>'
-    ).join('')+'</div>';
+        '<div class="card-btn"><button type="button" class="secondary-button" data-action="open-case" data-id="'+c.id+'">입력 데이터·과정·결과 보기 →</button></div>'+
+      '</article>';
+    }).join('')+'</div>';
 }
 
 /* 5. 파일 준비 팁 — 초간단 3색 신호등 + 접힌 템플릿 */
