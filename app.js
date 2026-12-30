@@ -643,56 +643,35 @@ function buildResultData(d){
   return {...map,m};
 }
 
-function inputSnapshotHtml(d){
+function inputPaneHtml(d){
   const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':''].filter(Boolean).join(' · ');
   let body='';
   if(d.cols?.length&&d.rows?.length){
     const showCols=d.cols.slice(0,4);
-    const moreCols=d.cols.length>4?'<span class="snapshot-meta">상위 3행 · '+(d.cols.length)+'개 열 중 4개 표시</span>':'<span class="snapshot-meta">실제 입력 데이터 상위 3행</span>';
     body='<div class="mini-table-wrap"><table><thead><tr>'+showCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
-      d.rows.slice(0,3).map(r=>'<tr>'+showCols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
-    '</tbody></table></div>'+moreCols;
+      d.rows.slice(0,5).map(r=>'<tr>'+showCols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table></div>';
   }else if(d.textPreview){
-    body='<pre class="mini-doc">'+esc(d.textPreview.slice(0,320))+(d.textPreview.length>320?'\n…':'')+'</pre><span class="snapshot-meta">원본 문서 앞부분 발췌</span>';
+    body='<pre class="mini-doc">'+esc(d.textPreview.slice(0,380))+(d.textPreview.length>380?'\n…':'')+'</pre>';
   }else{
-    body='<div class="mini-doc">파일명: '+esc(d.file||d.name)+'\n형식: '+esc((d.ext||'').toUpperCase())+(d.size?'\n크기: '+esc(d.size):'')+'\n상태: 파일 구조 확인 완료 (비정형·멀티모달)</div>';
+    body='<div class="mini-doc">'+esc(d.file||d.name)+' ('+esc((d.ext||'').toUpperCase())+(d.size?' · '+esc(d.size):'')+')</div>';
   }
-  const actions=['<button type="button" class="mini-btn" data-action="view-source">'+(d.sample?'샘플 원본 전체 보기':'원본 전체 보기')+'</button>'];
+  const actions=['<button type="button" class="mini-btn" data-action="view-source">원본 전체 보기</button>'];
   if(d.rawFile){
-    actions.push('<button type="button" class="mini-btn" data-action="open-raw-file">원본 파일 열기 ↗</button>');
+    actions.push('<button type="button" class="mini-btn" data-action="open-raw-file">원본 열기 ↗</button>');
   }
   if(state.caseRef?.sourceUrl){
-    actions.push('<a class="mini-btn link" href="'+esc(state.caseRef.sourceUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(state.caseRef.sourceLabel||'공식 사례 원문')+' ↗</a>');
+    actions.push('<a class="mini-btn link" href="'+esc(state.caseRef.sourceUrl)+'" target="_blank" rel="noopener noreferrer">공식 원문 ↗</a>');
   }
-  return '<section class="card input-snapshot">'+
-    '<span class="stage-tag"><i>1</i>들어간 원본 데이터</span>'+
-    '<div class="snapshot-head"><span class="file-chip"><span>'+esc((d.ext||'FILE').toUpperCase())+'</span>'+esc(d.file||d.name)+'</span><span class="snapshot-meta">'+esc(meta)+'</span></div>'+
+  return '<section class="card io-pane">'+
+    '<div class="pane-label"><span class="pane-badge">입력 데이터</span><span class="snapshot-meta">'+esc(meta)+'</span></div>'+
+    '<span class="file-chip"><span>'+esc((d.ext||'FILE').toUpperCase())+'</span>'+esc(d.file||d.name)+'</span>'+
     body+
     '<div class="snapshot-actions">'+actions.join('')+'</div>'+
   '</section>';
 }
 
-function processStepsFor(d,rep){
-  if(state.caseRef?.processSteps)return state.caseRef.processSteps;
-  const colText=d.cols?.length?d.cols.slice(0,4).join(', ')+' 열을 읽어 수치·상태 정리':(d.ext||'').toUpperCase()+' 파일에서 텍스트·핵심 항목 추출';
-  const mid={
-    classify:rep.m.name+' 모델로 고장·장시간 가동·저정비 조건을 종합해 우선순위 분류',
-    forecast:rep.m.name+' 모델로 과거 시계열 증감 흐름과 계절 패턴을 예측',
-    anomaly:rep.m.name+' 모델로 평상시 범위를 벗어난 이상 시간대·기록을 탐지',
-    predict:rep.m.name+' 모델로 입력 변수별 영향도를 계산해 목표 수치를 예측',
-    cluster:rep.m.name+' 모델로 수치 특성이 비슷한 대상끼리 3개 유형으로 군집화',
-    text:rep.m.name+' 모델로 문단 주제를 분류하고 핵심 일정·담당 내용을 요약',
-    image:rep.m.name+' 모델로 사진 내 결함·확인 필요 영역을 자동 판별',
-    audio:rep.m.name+' 모델로 음성을 텍스트로 변환하고 주요 결정 발화를 추출'
-  }[state.task]||(rep.m.name+' 모델로 데이터 패턴을 분석');
-  return [
-    ['데이터 읽기·정제',colText],
-    ['AI 분석 ('+rep.m.name+')',mid],
-    ['결과·요약표 정리',rep.labels.join('·')+' 기준으로 집계해 보고서용 차트·표 생성']
-  ];
-}
-
-/* 3. 결과 화면 — ① 들어간 데이터 → ② AI 중간 처리 과정 → ③ 산출 결과 */
+/* 3. 결과 화면 — [왼쪽: 입력 데이터] → [오른쪽: 결과물(차트 + 요약표)] */
 function resultsView(){
   const d=state.dataset;
   if(!d||!state.result)return homeView();
@@ -704,50 +683,32 @@ function resultsView(){
     return '<tr><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td><td><div class="share-bar"><div class="share-track"><i style="width:'+pct+'%;background:'+palette[i%palette.length]+'"></i></div><span class="num" style="min-width:40px">'+pct+'%</span></div></td></tr>';
   }).join('');
 
-  const steps=processStepsFor(d,rep);
-  const processHtml='<section class="card process-panel">'+
-    '<span class="stage-tag"><i>2</i>AI가 처리한 중간 과정</span>'+
-    '<div class="process-steps">'+steps.map(([t,desc],i)=>
-      '<div class="proc-step"><span class="proc-num">'+(i+1)+'</span><div><strong>'+esc(t)+'</strong><p>'+esc(desc)+'</p></div></div>'
-    ).join('')+'</div></section>';
-
   const topAction=state.caseRef
-    ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 범정부 사례로</button>'
+    ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 사례 목록</button>'
     : '<button type="button" class="secondary-button" data-action="go" data-id="setup">질문 바꾸기</button>';
 
-  const subtitle=state.caseRef
-    ? '['+state.caseRef.org+'] '+state.caseRef.title+' · 실제 기관 사례를 참고한 시연용 가상 수치'
-    : (d.file||d.name)+' · 시연 결과';
+  const badges=(state.caseRef?'<span class="tag '+state.caseRef.badge+'">'+esc(state.caseRef.org)+'</span>':'')+
+    '<span class="tag ai">'+esc(rep.m.name)+'</span>';
+
+  const outputPane='<section class="card io-pane output">'+
+    '<div class="pane-label"><span class="pane-badge out">결과물</span><span class="snapshot-meta">'+esc(rep.kpi2[1])+'</span></div>'+
+    '<div class="output-visual">'+chart+'</div>'+
+    '<div class="output-table-wrap"><table><thead><tr><th>구분</th><th class="num">수치</th><th>비중</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    '<div class="export-row">'+
+      '<button type="button" class="secondary-button" data-action="export-md">복사</button>'+
+      '<button type="button" class="secondary-button" data-action="export-csv">CSV</button>'+
+      '<button type="button" class="secondary-button" data-action="export-json">JSON</button>'+
+    '</div></section>';
 
   return stepsBar('results')+
-    '<div class="page-head"><div><h1>'+esc(rep.title)+'</h1><p>'+esc(subtitle)+'</p></div>'+topAction+'</div>'+
-    '<div class="trace-section">'+inputSnapshotHtml(d)+processHtml+'</div>'+
-    '<div class="flow-down" aria-hidden="true">↓ 위 데이터와 분석 과정을 거쳐 나온 결과</div>'+
-    '<div class="summary-hero">'+
-      '<div class="stat-card"><small>'+esc(rep.kpi1[0])+'</small><strong>'+esc(rep.kpi1[1])+'</strong><span>'+esc(rep.kpi1[2])+'</span></div>'+
-      '<div class="stat-card accent"><small>'+esc(rep.kpi2[0])+'</small><strong>'+esc(rep.kpi2[1])+'</strong><span>'+esc(rep.kpi2[2])+'</span></div>'+
-      '<div class="stat-card"><small>사용한 AI</small><strong>'+esc(rep.m.name)+'</strong><span>'+esc(rep.m.type)+'</span></div>'+
-    '</div>'+
-    '<div class="one-line-insight"><strong>한눈 결론:</strong> '+esc(rep.oneLine)+'</div>'+
-    '<div class="result-main">'+
-      '<section class="card chart-box"><h2>시각화 차트</h2>'+chart+'</section>'+
-      '<section class="card table-box"><div class="table-box-head"><h2>보고서 요약표</h2></div>'+
-        '<div class="table-wrap"><table><thead><tr><th>구분</th><th class="num">수치</th><th>비중</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-        '<div class="export-row">'+
-          '<button type="button" class="secondary-button" data-action="export-md">보고서 글 복사</button>'+
-          '<button type="button" class="secondary-button" data-action="export-csv">CSV 저장</button>'+
-          '<button type="button" class="secondary-button" data-action="export-json">JSON 저장</button>'+
-        '</div></section>'+
-    '</div>'+
-    '<details class="fold-box"><summary><span>AI 모델 상세 정보 (학습 방식 · 경량 버전 기준)</span></summary><div class="fold-body"><div class="detail-grid">'+
-      '<div class="detail-item"><small>적합 이유</small><p>'+esc(rep.m.easy)+'</p></div>'+
-      '<div class="detail-item"><small>학습 방식</small><p>'+esc(rep.m.learning)+'</p></div>'+
-      '<div class="detail-item"><small>경량·버전 기준</small><p>'+esc(rep.m.version)+'</p></div>'+
-    '</div></div></details>'+
-    '<div class="bottom-actions">'+
-      '<button type="button" class="primary-button" data-action="go" data-id="home">다른 파일 해보기</button>'+
-      '<button type="button" class="secondary-button" data-action="go" data-id="cases">범정부 사례 더 보기</button>'+
-    '</div>';
+    '<div class="result-head"><div class="result-head-title"><h1>'+esc(rep.title)+'</h1>'+badges+'</div>'+topAction+'</div>'+
+    '<div class="io-result-grid">'+inputPaneHtml(d)+'<div class="io-result-arrow" aria-hidden="true">→</div>'+outputPane+'</div>'+
+    '<div class="result-foot-bar">'+
+      '<span class="result-foot-note">'+(state.caseRef?'실제 기관 사례를 참고한 시연용 예시 수치입니다.':'시연용 예시 결과입니다.')+'</span>'+
+      '<div class="source-foot-actions">'+
+        '<button type="button" class="primary-button" data-action="go" data-id="home">다른 파일 해보기</button>'+
+        '<button type="button" class="secondary-button" data-action="go" data-id="cases">타 기관 사례</button>'+
+      '</div></div>';
 }
 
 /* 4. 범정부·공공기관 실제 사례 — "넣은 데이터(파일) → 얻은 결과" 인사이트 전용 */
@@ -772,7 +733,7 @@ function casesView(){
           '<div class="io-box out"><small>얻은 결과</small>'+esc(c.outputText)+'</div>'+
         '</div>'+
         '<div class="card-btn" style="display:flex;gap:8px">'+
-          '<button type="button" class="secondary-button" style="flex:1" data-action="open-case" data-id="'+c.id+'">과정·결과 보기 →</button>'+
+          '<button type="button" class="secondary-button" style="flex:1" data-action="open-case" data-id="'+c.id+'">결과 보기 →</button>'+
           (c.sourceUrl?'<a class="secondary-button" href="'+esc(c.sourceUrl)+'" target="_blank" rel="noopener noreferrer" title="'+esc(c.sourceLabel||'공식 원문')+'">원문 ↗</a>':'')+
         '</div>'+
       '</article>';
