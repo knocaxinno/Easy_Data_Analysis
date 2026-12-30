@@ -111,6 +111,7 @@ const publicCases = [
   {
     id:'kogas-demand',
     category:'에너지·설비',badge:'public',org:'한국가스공사',aiLabel:'추세 예측 AI',
+    sourceUrl:'https://www.techmarket.kr/ai/aiBestList.do',sourceLabel:'기술마켓 우수사례',
     title:'천연가스 배관망 수요·송출량 예측',
     inputText:'배관망 일별 기온·송출량·압력 이력',
     outputText:'피크 송출 구간 사전 예측 → 배관망 운영 최적화',
@@ -142,6 +143,7 @@ const publicCases = [
   {
     id:'kepco-equip',
     category:'에너지·설비',badge:'public',org:'한국전력공사',aiLabel:'XGBoost · 열화상 AI',
+    sourceUrl:'https://www.electimes.com/news/articleView.html?idxno=372167',sourceLabel:'도입 보도 원문',
     title:'노후 배전설비 고장 예측 및 교체 우선순위',
     inputText:'설비 사용연수·정비이력 표 + 열화상 판독값',
     outputText:'교체 시점·투자 우선순위 도출, 진단 효율 향상',
@@ -173,6 +175,7 @@ const publicCases = [
   {
     id:'kwater-rag',
     category:'문서·행정',badge:'gov',org:'한국수자원공사',aiLabel:'사내망 RAG · AI-OCR',
+    sourceUrl:'https://www.electimes.com/news/articleView.html?idxno=350747',sourceLabel:'구축 사례 원문',
     title:'사규·업무기준 HWP/PDF 출처 기반 검색',
     inputText:'사규집·업무기준·게시판 (HWP, PDF)',
     outputText:'원문 출처 링크 포함 업무 검색 (2개월 3.6만 건 활용)',
@@ -200,6 +203,7 @@ const publicCases = [
   {
     id:'khnp-eng',
     category:'문서·행정',badge:'gov',org:'한국수력원자력',aiLabel:'생성형 AI',
+    sourceUrl:'https://www.techmarket.kr/ai/aiBestList.do',sourceLabel:'기술마켓 우수사례',
     title:'엔지니어링 기술문서 통합 검토 지원',
     inputText:'원전 설비 설계·점검 기술문서 (PDF, DOCX)',
     outputText:'기술 기준 대조·요약 자동화로 안전성 검토 지원',
@@ -227,6 +231,7 @@ const publicCases = [
   {
     id:'keco-doc',
     category:'문서·행정',badge:'gov',org:'한국환경공단',aiLabel:'서류 판독 AI',
+    sourceUrl:'https://www.techmarket.kr/ai/aiBestList.do',sourceLabel:'기술마켓 우수사례',
     title:'폐기물 인·허가 서류 자동 판독 및 입력',
     inputText:'비정형 인·허가 신청서·증빙 서류 (PDF, 스캔)',
     outputText:'핵심 항목 자동 추출 및 업무 시스템 입력 자동화',
@@ -257,6 +262,7 @@ const publicCases = [
   {
     id:'kepco-care',
     category:'안전·영상',badge:'public',org:'한국전력공사',aiLabel:'이상 탐지 AI',
+    sourceUrl:'https://krila.re.kr/report/best_form.php?idx=5649&',sourceLabel:'정책우수사례 원문',
     title:'전력·통신·수도 패턴 기반 1인가구 이상 감지',
     inputText:'시간대별 전력·통신·수도 사용 계측표 (CSV)',
     outputText:'평소와 다른 급감 패턴 감지 → 안부 확인 알림',
@@ -287,6 +293,7 @@ const publicCases = [
   {
     id:'ex-road',
     category:'안전·영상',badge:'public',org:'한국도로공사',aiLabel:'비전 AI · LiDAR',
+    sourceUrl:'https://aihub.techmarket.kr/83459',sourceLabel:'SOC 우수사례 원문',
     title:'주행 영상·LiDAR 기반 도로 파손 사전 탐지',
     inputText:'순찰 차량 주행 영상 + LiDAR 센서 데이터',
     outputText:'도로 균열·포트홀 자동 검출 및 보수 우선순위 도출',
@@ -317,6 +324,7 @@ const publicCases = [
   {
     id:'iiac-ops',
     category:'안전·영상',badge:'public',org:'인천국제공항공사',aiLabel:'머신러닝 · 관제 AI',
+    sourceUrl:'https://aihub.techmarket.kr/83459',sourceLabel:'SOC 우수사례 원문',
     title:'공항 혼잡도 실시간 예측 및 셔틀 통합안전관제',
     inputText:'구역별 센서 계측 · 셔틀트레인 운행 관제 데이터',
     outputText:'시간대별 혼잡도 사전 예측 및 운행 이상 조기 경보',
@@ -502,7 +510,7 @@ function setupView(){
 
   return stepsBar('setup')+
     '<section class="card file-bar"><div class="file-info"><span class="ext-badge">'+esc(d.ext.toUpperCase())+'</span><div><strong>'+esc(d.name||d.file)+'</strong><small>'+esc(meta||'파일 준비 완료')+'</small></div></div>'+
-    '<div class="file-actions"><button type="button" class="secondary-button" data-action="go" data-id="home">파일 바꾸기</button></div></section>'+
+    '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">원본 보기</button><button type="button" class="secondary-button" data-action="go" data-id="home">파일 바꾸기</button></div></section>'+
     tip+
     '<section class="card question-section"><h2>무엇을 알고 싶으세요?</h2>'+
       '<div class="question-grid">'+tasks.map(t=>'<button type="button" class="q-card" data-action="pick-task" data-id="'+t+'" aria-pressed="'+(t===state.task)+'"><strong>'+esc(taskDefs[t].label)+'</strong><small>'+esc(taskDefs[t].sub)+'</small></button>').join('')+'</div>'+
@@ -649,10 +657,18 @@ function inputSnapshotHtml(d){
   }else{
     body='<div class="mini-doc">파일명: '+esc(d.file||d.name)+'\n형식: '+esc((d.ext||'').toUpperCase())+(d.size?'\n크기: '+esc(d.size):'')+'\n상태: 파일 구조 확인 완료 (비정형·멀티모달)</div>';
   }
+  const actions=['<button type="button" class="mini-btn" data-action="view-source">'+(d.sample?'샘플 원본 전체 보기':'원본 전체 보기')+'</button>'];
+  if(d.rawFile){
+    actions.push('<button type="button" class="mini-btn" data-action="open-raw-file">원본 파일 열기 ↗</button>');
+  }
+  if(state.caseRef?.sourceUrl){
+    actions.push('<a class="mini-btn link" href="'+esc(state.caseRef.sourceUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(state.caseRef.sourceLabel||'공식 사례 원문')+' ↗</a>');
+  }
   return '<section class="card input-snapshot">'+
     '<span class="stage-tag"><i>1</i>들어간 원본 데이터</span>'+
     '<div class="snapshot-head"><span class="file-chip"><span>'+esc((d.ext||'FILE').toUpperCase())+'</span>'+esc(d.file||d.name)+'</span><span class="snapshot-meta">'+esc(meta)+'</span></div>'+
     body+
+    '<div class="snapshot-actions">'+actions.join('')+'</div>'+
   '</section>';
 }
 
@@ -755,7 +771,10 @@ function casesView(){
           '<div class="io-arrow" aria-hidden="true">→</div>'+
           '<div class="io-box out"><small>얻은 결과</small>'+esc(c.outputText)+'</div>'+
         '</div>'+
-        '<div class="card-btn"><button type="button" class="secondary-button" data-action="open-case" data-id="'+c.id+'">입력 데이터·과정·결과 보기 →</button></div>'+
+        '<div class="card-btn" style="display:flex;gap:8px">'+
+          '<button type="button" class="secondary-button" style="flex:1" data-action="open-case" data-id="'+c.id+'">과정·결과 보기 →</button>'+
+          (c.sourceUrl?'<a class="secondary-button" href="'+esc(c.sourceUrl)+'" target="_blank" rel="noopener noreferrer" title="'+esc(c.sourceLabel||'공식 원문')+'">원문 ↗</a>':'')+
+        '</div>'+
       '</article>';
     }).join('')+'</div>';
 }
@@ -923,18 +942,20 @@ async function acceptFile(f){
   if(!f)return;
   const ext=(f.name.includes('.')?f.name.split('.').pop():'').toLowerCase();
   if(!supportedExts.includes(ext)){toast('지원하는 파일 형식을 선택해 주세요.');return;}
-  const d={file:f.name,name:f.name,ext,sample:false,size:formatBytes(f.size),cols:[],rows:[],tasks:[],textPreview:'',textLength:0,htmlTableExtracted:false};
+  const d={file:f.name,name:f.name,ext,sample:false,rawFile:f,rawText:'',size:formatBytes(f.size),cols:[],rows:[],tasks:[],textPreview:'',textLength:0,htmlTableExtracted:false};
   if(ext==='csv'){
     try{
       const res=await readSlice(f);if(seq!==readSeq)return;
       let raw=res.text.replace(/^\uFEFF/,'');
       if(res.truncated){const i=raw.lastIndexOf('\n');if(i>0)raw=raw.slice(0,i);}
+      d.rawText=raw.slice(0,120000);
       const rows=parseCsv(raw);
       d.cols=rows.shift().map((c,i)=>c||'열 '+(i+1));d.rows=rows;
     }catch(e){toast(e.message||'CSV를 읽지 못했어요.');return;}
   }else if(ext==='json'||ext==='jsonl'){
     try{
       const res=await readSlice(f);if(seq!==readSeq)return;
+      d.rawText=res.text.slice(0,120000);
       d.textLength=res.text.length;d.textPreview=res.text.slice(0,2000);
       const parsed=ext==='jsonl'?res.text.split(/\r?\n/).filter(Boolean).slice(0,100).map(l=>JSON.parse(l)):(!res.truncated?JSON.parse(res.text):null);
       if(Array.isArray(parsed)&&parsed[0]&&typeof parsed[0]==='object'){
@@ -946,12 +967,13 @@ async function acceptFile(f){
   }else if(ext==='html'||ext==='htm'){
     try{
       const res=await readSlice(f);if(seq!==readSeq)return;
+      d.rawText=res.text.slice(0,120000);
       const ex=extractHtmlTable(res.text);
       if(ex.cols?.length){d.cols=ex.cols;d.rows=ex.rows;d.htmlTableExtracted=true;d.tasks=['classify','predict','anomaly','text'];}
       else{d.textLength=(ex.text||'').length;d.textPreview=(ex.text||'').slice(0,2000);d.tasks=['text'];}
     }catch{d.tasks=['text'];}
   }else if(['md','markdown','txt','xml'].includes(ext)){
-    try{const res=await readSlice(f,512*1024);if(seq!==readSeq)return;d.textLength=res.text.length;d.textPreview=res.text.slice(0,2000);}catch{}
+    try{const res=await readSlice(f,512*1024);if(seq!==readSeq)return;d.rawText=res.text.slice(0,120000);d.textLength=res.text.length;d.textPreview=res.text.slice(0,2000);}catch{}
     d.tasks=['text'];
   }else if(['xlsx','xls'].includes(ext))d.tasks=['classify','predict','forecast','anomaly'];
   else if(['png','jpg','jpeg','webp'].includes(ext))d.tasks=['image'];
@@ -959,6 +981,94 @@ async function acceptFile(f){
   else d.tasks=['text'];
   openDataset(d);
   toast(d.htmlTableExtracted?'HTML 표를 자동으로 꺼냈어요!':'파일을 불러왔어요.');
+}
+
+let activeModalBlobUrl=null;
+function revokeModalUrl(){
+  if(activeModalBlobUrl){URL.revokeObjectURL(activeModalBlobUrl);activeModalBlobUrl=null;}
+}
+
+function openRawFile(){
+  const d=state.dataset;
+  if(!d?.rawFile){toast('연결된 로컬 원본 파일이 없습니다.');return;}
+  const browserViewable=['pdf','png','jpg','jpeg','webp','txt','md','markdown','json','jsonl','html','htm','xml','wav','mp3','m4a'];
+  const url=URL.createObjectURL(d.rawFile);
+  if(browserViewable.includes(d.ext)){
+    const win=window.open(url,'_blank','noopener');
+    if(!win){
+      const a=document.createElement('a');a.href=url;a.download=d.file;document.body.appendChild(a);a.click();a.remove();
+      toast('팝업이 차단되어 파일을 내려받았습니다.');
+    }
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }else{
+    const a=document.createElement('a');a.href=url;a.download=d.file;document.body.appendChild(a);a.click();a.remove();
+    toast(d.ext.toUpperCase()+' 형식은 브라우저에서 직접 열 수 없어 파일로 내려받았습니다.');
+    setTimeout(()=>URL.revokeObjectURL(url),10000);
+  }
+}
+
+function downloadOriginalSource(){
+  const d=state.dataset;
+  if(!d)return;
+  if(d.rawFile){
+    const url=URL.createObjectURL(d.rawFile);
+    const a=document.createElement('a');a.href=url;a.download=d.file;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),10000);
+    toast('원본 파일을 내려받았습니다.');
+    return;
+  }
+  if(d.cols?.length&&d.rows?.length){
+    const fname=(d.file||'sample.csv').replace(/\.[^.]+$/,'')+'.csv';
+    downloadFile(fname,toCsv(d.cols,d.rows),'text/csv;charset=utf-8');
+    toast('샘플 원본 데이터를 CSV로 내려받았습니다.');
+    return;
+  }
+  if(d.textPreview){
+    const fname=(d.file||'sample.txt').replace(/\.[^.]+$/,'')+'.txt';
+    downloadFile(fname,d.textPreview,'text/plain;charset=utf-8');
+    toast('샘플 문서를 TXT로 내려받았습니다.');
+  }
+}
+
+function openSourceModal(){
+  const d=state.dataset;
+  if(!d)return;
+  const sdlg=document.querySelector('#source-dialog');
+  const titleEl=document.querySelector('#source-title');
+  const metaEl=document.querySelector('#source-meta');
+  const bodyEl=document.querySelector('#source-body');
+  const footEl=document.querySelector('#source-foot');
+  revokeModalUrl();
+
+  titleEl.textContent=(d.sample?'샘플 원본: ':'원본 문서: ')+(d.file||d.name);
+  const metaParts=[d.ext?.toUpperCase(),d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':''].filter(Boolean);
+  metaEl.textContent=metaParts.join(' · ');
+
+  if(d.rawFile&&['png','jpg','jpeg','webp'].includes(d.ext)){
+    activeModalBlobUrl=URL.createObjectURL(d.rawFile);
+    bodyEl.innerHTML='<img src="'+activeModalBlobUrl+'" alt="'+esc(d.file)+'">';
+  }else if(d.rawFile&&['wav','mp3','m4a'].includes(d.ext)){
+    activeModalBlobUrl=URL.createObjectURL(d.rawFile);
+    bodyEl.innerHTML='<div class="empty-source"><p style="margin-bottom:12px">올리신 음성 원본을 바로 재생할 수 있습니다.</p><audio controls src="'+activeModalBlobUrl+'" style="width:100%"></audio></div>';
+  }else if(d.cols?.length&&d.rows?.length){
+    const limit=Math.min(d.rows.length,200);
+    bodyEl.innerHTML='<div class="table-wrap"><table><thead><tr>'+d.cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+      d.rows.slice(0,limit).map(r=>'<tr>'+d.cols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table></div>'+(d.rows.length>limit?'<p class="empty-source" style="padding:12px 16px">전체 '+d.rows.length.toLocaleString()+'행 중 상위 '+limit+'행만 표시했습니다.</p>':'');
+  }else if(d.rawText||d.textPreview){
+    bodyEl.innerHTML='<pre>'+esc(d.rawText||d.textPreview)+'</pre>';
+  }else{
+    bodyEl.innerHTML='<div class="empty-source"><p><strong>'+esc(d.file)+'</strong> ('+esc((d.ext||'').toUpperCase())+') 파일은 브라우저 내 텍스트 미리보기를 지원하지 않는 형식입니다.</p><p style="margin-top:8px">아래 <strong>원본 파일 열기</strong> 버튼을 누르면 PDF는 새 탭에서 바로 열리고, HWPX·DOCX·PPTX·Excel 파일은 내려받아 연결 프로그램으로 열 수 있습니다.</p></div>';
+  }
+
+  const leftBtns=[];
+  if(d.rawFile)leftBtns.push('<button type="button" class="primary-button" data-action="open-raw-file">원본 파일 열기 ↗</button>');
+  leftBtns.push('<button type="button" class="secondary-button" data-action="download-source">원본 내려받기</button>');
+  if(state.caseRef?.sourceUrl){
+    leftBtns.push('<a class="secondary-button" href="'+esc(state.caseRef.sourceUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(state.caseRef.sourceLabel||'공식 사례 원문')+' ↗</a>');
+  }
+  footEl.innerHTML='<div class="source-foot-actions">'+leftBtns.join('')+'</div><button type="button" class="secondary-button" data-action="close-source">닫기</button>';
+  sdlg.showModal();
 }
 
 function openDataset(d,opts={}){
@@ -1056,6 +1166,10 @@ document.addEventListener('click',e=>{
       openDataset(d,{caseRef:c,task:c.task,model:c.modelId,openResults:true});
       break;
     }
+    case 'view-source':openSourceModal();break;
+    case 'open-raw-file':openRawFile();break;
+    case 'download-source':downloadOriginalSource();break;
+    case 'close-source':document.querySelector('#source-dialog')?.close();break;
     case 'guide-tab':state.guideTab=id;render();document.querySelector('.fold-box')?.setAttribute('open','');break;
     case 'copy-tpl':copyText(templates[state.guideTab]||templates.md,'표준 양식을 복사했어요.');break;
     case 'down-tpl':downloadFile(state.guideTab==='json'?'표준양식.json':'표준양식.md',templates[state.guideTab]||templates.md,'text/plain;charset=utf-8');toast('샘플 파일을 저장했어요.');break;
@@ -1076,6 +1190,9 @@ window.addEventListener('hashchange',()=>{closeNav();render(true);});
 const dlg=document.querySelector('#help-dialog');
 ['side-help','top-help'].forEach(id=>document.getElementById(id).addEventListener('click',()=>dlg.showModal()));
 ['help-close','help-done'].forEach(id=>document.getElementById(id).addEventListener('click',()=>dlg.close()));
+const sdlg=document.querySelector('#source-dialog');
+document.getElementById('source-close').addEventListener('click',()=>sdlg.close());
+sdlg.addEventListener('close',revokeModalUrl);
 document.querySelector('#mobile-menu').addEventListener('click',()=>{
   const open=document.querySelector('#sidebar').classList.toggle('open');
   document.querySelector('#mobile-menu').setAttribute('aria-expanded',String(open));
