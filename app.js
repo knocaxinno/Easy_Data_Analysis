@@ -426,6 +426,7 @@ let state = {
   caseFilter:'전체',
   guideTab:'md',
   modelFilter:'전체',
+  modelVersions:{},
   query:''
 };
 
@@ -480,8 +481,15 @@ function homeView(){
     '<div class="quick-samples"><p>파일이 없으신가요? 예시로 바로 체험해 보세요</p><div class="sample-chips">'+
       sampleDefs.map(s=>'<button type="button" class="sample-chip" data-action="sample" data-id="'+s.id+'">'+esc(s.chip)+' →</button>').join('')+
     '</div></div>'+
-    '<p class="quiet-note">공개 시연 화면입니다 · 실제 사내 기밀 자료나 개인정보는 올리지 마세요</p>'+
+    '<p class="quiet-note">공개 시연 화면입니다 · 개인정보, 대외비, 폐지된 구버전 문서는 올리지 마세요</p>'+
   '</div>';
+}
+
+function fileKind(d){
+  if(['png','jpg','jpeg','webp','wav','mp3','m4a'].includes(d.ext))return {label:'사진·음성형',cls:'doc'};
+  if(d.cols?.length&&d.rows?.some(r=>r.some(v=>csvNumber(v)!==null)))return {label:'수치표형 · 예측/분류',cls:''};
+  if(['csv','xlsx','xls'].includes(d.ext))return {label:'수치표형 · 예측/분류',cls:''};
+  return {label:'문서형 · 검색/요약',cls:'doc'};
 }
 
 /* 2. 질문 고르기 화면 — 파일 확인 + 질문 선택 + 모델 선택을 한 화면에! */
@@ -490,13 +498,14 @@ function setupView(){
   if(!d)return homeView();
   const tasks=availableTasks(d);
   const models=taskDefs[state.task]?.models||['xgb'];
+  const kind=fileKind(d);
   const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':''].filter(Boolean).join(' · ');
 
   let tip='';
   if(d.htmlTableExtracted){
     tip='<div class="tip-bar ok"><span>HTML 문서에서 표를 자동으로 꺼냈어요. 바로 CSV로 저장할 수 있어요.</span><button type="button" class="secondary-button" data-action="export-html-csv" style="min-height:34px;padding:6px 12px;font-size:13px">CSV로 저장</button></div>';
   }else if(['hwpx','hwp','docx','doc','pptx','ppt','pdf'].includes(d.ext)){
-    tip='<div class="tip-bar warn"><span>'+d.ext.toUpperCase()+' 문서는 MD나 JSON으로 바꿔 올리면 AI가 훨씬 정확하게 읽어요.</span><button type="button" class="text-button" data-action="go" data-id="guide">변환 팁 보기 →</button></div>';
+    tip='<div class="tip-bar warn"><span>'+d.ext.toUpperCase()+' 문서는 표 병합을 풀고 텍스트(MD)로 정리하면 AI 인식률이 높아집니다.</span><button type="button" class="text-button" data-action="go" data-id="guide">정리 예시 보기 →</button></div>';
   }
 
   let previewBody='';
@@ -509,7 +518,7 @@ function setupView(){
   }
 
   return stepsBar('setup')+
-    '<section class="card file-bar"><div class="file-info"><span class="ext-badge">'+esc(d.ext.toUpperCase())+'</span><div><strong>'+esc(d.name||d.file)+'</strong><small>'+esc(meta||'파일 준비 완료')+'</small></div></div>'+
+    '<section class="card file-bar"><div class="file-info"><span class="ext-badge">'+esc(d.ext.toUpperCase())+'</span><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>'+esc(d.name||d.file)+'</strong><span class="kind-badge '+kind.cls+'">'+esc(kind.label)+'</span></div><small>'+esc(meta||'파일 준비 완료')+'</small></div></div>'+
     '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">원본 보기</button><button type="button" class="secondary-button" data-action="go" data-id="home">파일 바꾸기</button></div></section>'+
     tip+
     '<section class="card question-section"><h2>무엇을 알고 싶으세요?</h2>'+
@@ -692,17 +701,25 @@ function resultsView(){
 
   const outputPane='<section class="card io-pane output">'+
     '<div class="pane-label"><span class="pane-badge out">결과물</span><span class="snapshot-meta">'+esc(rep.kpi2[1])+'</span></div>'+
-    '<div class="output-visual">'+chart+'</div>'+
+    '<div class="output-visual" id="result-chart-wrap">'+chart+'</div>'+
     '<div class="output-table-wrap"><table><thead><tr><th>구분</th><th class="num">수치</th><th>비중</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
     '<div class="export-row">'+
-      '<button type="button" class="secondary-button" data-action="export-md">복사</button>'+
-      '<button type="button" class="secondary-button" data-action="export-csv">CSV</button>'+
-      '<button type="button" class="secondary-button" data-action="export-json">JSON</button>'+
+      '<button type="button" class="secondary-button" data-action="export-png">차트 이미지(PNG)</button>'+
+      '<button type="button" class="secondary-button" data-action="export-md">표 복사</button>'+
+      '<span class="export-sep" aria-hidden="true"></span>'+
+      '<button type="button" class="secondary-button" data-action="export-csv" title="데이터 레이크·엑셀용 CSV 추출">CSV</button>'+
+      '<button type="button" class="secondary-button" data-action="export-json" title="데이터 레이크 적재용 JSON 추출">JSON</button>'+
     '</div></section>';
 
+  const selVer=state.modelVersions?.[rep.m.id]||'현업 권장 (경량 · 확인 후 확정 예정)';
   return stepsBar('results')+
     '<div class="result-head"><div class="result-head-title"><h1>'+esc(rep.title)+'</h1>'+badges+'</div>'+topAction+'</div>'+
     '<div class="io-result-grid">'+inputPaneHtml(d)+'<div class="io-result-arrow" aria-hidden="true">→</div>'+outputPane+'</div>'+
+    '<details class="fold-box"><summary><span>모델 · 학습 정보 보기</span></summary><div class="fold-body"><div class="detail-grid">'+
+      '<div class="detail-item"><small>적합 모델 · 활용 목적</small><p><strong>'+esc(rep.m.name)+'</strong> — '+esc(rep.m.easy)+'</p></div>'+
+      '<div class="detail-item"><small>학습 방식</small><p>'+esc(rep.m.learning)+'</p></div>'+
+      '<div class="detail-item"><small>경량·버전 기준</small><p>'+esc(selVer)+'</p></div>'+
+    '</div></div></details>'+
     '<div class="result-foot-bar">'+
       '<span class="result-foot-note">'+(state.caseRef?'실제 기관 사례를 참고한 시연용 예시 수치입니다.':'시연용 예시 결과입니다.')+'</span>'+
       '<div class="source-foot-actions">'+
@@ -717,9 +734,9 @@ function casesView(){
   const list=publicCases.filter(c=>state.caseFilter==='전체'||c.category===state.caseFilter);
   return '<div class="page-head"><div><h1>타 공공기관은 이렇게 활용했어요</h1><p>에너지·설비·안전 공공기관이 어떤 데이터를 넣어 어떤 결과를 얻었는지 한눈에 보세요.</p></div></div>'+
     '<section class="card trend-bar-card">'+
-      '<div class="trend-head"><strong>공공기관 AI 활용 추이 요약</strong><span>기술마켓·행안부 사례 기준</span></div>'+
+      '<div class="trend-head"><strong>공공기관 AI 활용 추이</strong><span>예시 분포 · 베스트 50선 집계 반영 예정</span></div>'+
       '<div class="stacked-bar" aria-hidden="true"><i style="width:45%;background:#087e78"></i><i style="width:26%;background:#2a648b"></i><i style="width:16%;background:#4ca69a"></i><i style="width:13%;background:#d49228"></i></div>'+
-      '<div class="trend-legend"><span><i style="background:#087e78"></i>예측·분류 45%</span><span><i style="background:#2a648b"></i>문서 검색·판독(RAG) 26%</span><span><i style="background:#4ca69a"></i>수요·추세 예측 16%</span><span><i style="background:#d49228"></i>영상·이상탐지 13%</span></div>'+
+      '<div class="trend-legend"><span><i style="background:#087e78"></i>예측·분류 45%</span><span><i style="background:#2a648b"></i>문서 검색·판독 26%</span><span><i style="background:#4ca69a"></i>수요·추세 예측 16%</span><span><i style="background:#d49228"></i>영상·이상탐지 13%</span></div>'+
     '</section>'+
     '<div class="filter-row">'+filters.map(f=>'<button type="button" class="filter-pill '+(state.caseFilter===f?'active':'')+'" data-action="case-filter" data-id="'+f+'">'+f+'</button>').join('')+'</div>'+
     '<div class="insight-grid">'+list.map(c=>{
@@ -740,19 +757,29 @@ function casesView(){
     }).join('')+'</div>';
 }
 
-/* 5. 파일 준비 팁 — 초간단 3색 신호등 + 접힌 템플릿 */
+/* 5. 파일 준비 팁 — 초간단 3색 신호등 + Before/After 비교 + 접힌 템플릿 */
 function guideView(){
   const code=templates[state.guideTab]||templates.md;
-  return '<div class="page-head"><div><h1>AI가 잘 읽는 파일 준비 팁</h1><p>복잡한 문서도 아래 3가지만 기억하면 훨씬 정확해져요.</p></div></div>'+
+  return '<div class="page-head"><div><h1>AI가 잘 읽는 파일 준비 팁</h1><p>복잡한 문서도 아래 기준만 지키면 AI 답변이 훨씬 정확해져요.</p></div></div>'+
     '<div class="traffic-grid">'+
-      '<section class="card traffic-card good"><span class="traffic-dot"><i></i>바로 올려도 좋아요</span><strong>CSV · JSON · MD · TXT</strong><p>구조가 깔끔해서 AI와 Mini-RAG가 오차 없이 바로 읽어요.</p></section>'+
-      '<section class="card traffic-card mid"><span class="traffic-dot"><i></i>표만 꺼내면 좋아요</span><strong>Excel · HTML</strong><p>HTML 파일을 여기 올리면 안에 있는 표를 CSV로 자동 추출해 드려요.</p></section>'+
-      '<section class="card traffic-card conv"><span class="traffic-dot"><i></i>바꿔 올리면 좋아요</span><strong>한글(HWPX) · 워드 · PPT · PDF</strong><p>병합 표·그림이 많아 MD나 JSON으로 정리해 넣으면 훨씬 정확해요.</p></section>'+
+      '<section class="card traffic-card good"><span class="traffic-dot"><i></i>바로 올려도 좋아요</span><strong>CSV · JSON · MD · TXT</strong><p>구조가 단순해 AI가 오차 없이 바로 읽어요.</p></section>'+
+      '<section class="card traffic-card mid"><span class="traffic-dot"><i></i>표만 꺼내면 좋아요</span><strong>Excel · HTML</strong><p>HTML을 올리면 표를 CSV로 자동 추출해 드려요.</p></section>'+
+      '<section class="card traffic-card conv"><span class="traffic-dot"><i></i>정리해 올리면 좋아요</span><strong>한글(HWPX) · 워드 · PPT · PDF</strong><p>병합 표·그림이 많아 텍스트(MD)·JSON으로 정리하면 정확도가 올라가요.</p></section>'+
     '</div>'+
-    '<section class="card simple-rules"><h2>한글·워드 문서를 바꿀 때 3가지만 지켜주세요</h2><ol class="rule-list">'+
-      '<li><strong>병합된 표 칸은 풀기</strong> — 칸이 합쳐져 있으면 AI가 줄을 헷갈려요.</li>'+
-      '<li><strong>쪽번호·머리글 빼기</strong> — 반복되는 장식 글은 지우고 본문만 남겨요.</li>'+
-      '<li><strong>맨 위에 제목·부서·날짜 적기</strong> — 나중에 AI가 출처를 바로 찾을 수 있어요.</li>'+
+    '<div class="ba-grid">'+
+      '<section class="ba-box bad"><span class="ba-head">✕ 그대로 올렸을 때 (인식률 저하)</span>'+
+        '<pre class="ba-sample">[대외비] - 3쪽 - 2024년(구버전)\n구분 | 설비현황(병합셀) | 비고\n펌프 | 11 | 16 | (그림 캡처 표)\n※ 세부 수치 별첨 이미지 참조</pre>'+
+        '<span class="ba-note">병합된 칸, 그림 속 글자, 폐지된 구버전이 섞여 AI가 숫자와 기준을 혼동합니다.</span></section>'+
+      '<div class="ba-arrow" aria-hidden="true">→</div>'+
+      '<section class="ba-box good"><span class="ba-head">✓ 정리해서 올렸을 때 (권장 표준)</span>'+
+        '<pre class="ba-sample">제목: 2026년 1분기 설비 점검 (현행)\n| 구분 | 우선점검(건) | 관찰필요(건) |\n| 펌프 | 11 | 16 |\n핵심: 가동 2,000h 이상 설비 우선 확인</pre>'+
+        '<span class="ba-note">제목·기준일·현행 여부와 깔끔한 표로 정리되어 AI가 정확히 찾아 답합니다.</span></section>'+
+    '</div>'+
+    '<section class="card simple-rules"><h2>문서·표 준비 4가지 원칙</h2><ol class="rule-list">'+
+      '<li><strong>개인정보·폐지 문서 빼기</strong> — 현행 문서만 올려야 옛날 기준 오답을 막습니다.</li>'+
+      '<li><strong>병합된 표 칸 풀기</strong> — 칸이 합쳐져 있으면 AI가 열과 숫자를 잘못 읽습니다.</li>'+
+      '<li><strong>쪽번호·머리글·그림 본문 줄이기</strong> — 반복 장식 글을 빼고 핵심 수치는 글로 적습니다.</li>'+
+      '<li><strong>정형 표(CSV·엑셀)는 1행 제목과 단위 통일</strong> — 열 이름과 단위(건, kWh, %)만 명확하면 충분합니다.</li>'+
     '</ol></section>'+
     '<details class="fold-box"><summary><span>우리 팀 표준 양식 보기 (MD · JSON 복사 및 다운로드)</span></summary><div class="fold-body">'+
       '<div class="code-head"><div class="code-tabs">'+
@@ -767,19 +794,24 @@ function guideView(){
     '<div class="bottom-actions"><button type="button" class="primary-button" data-action="go" data-id="home">내 파일 올려보기 →</button></div>';
 }
 
-/* 6. AI 모델 보기 — 쉬운 1줄 설명 카드 */
+/* 6. AI 모델 보기 — 쉬운 1줄 설명 + 경량 버전 슬롯 */
 const modelGroups=['전체','예측·분류','추세','이상·그룹','문서','사진·음성'];
+const versionPresets=['현업 권장 (경량 · 확인 후 확정 예정)','기본 경량 구성 (시각화 호환 우선)'];
 function modelFiltersHtml(){
   return modelGroups.map(g=>'<button type="button" class="filter-pill '+(state.modelFilter===g?'active':'')+'" data-action="model-filter" data-id="'+g+'">'+g+'</button>').join('');
 }
 function modelGridHtml(){
   const q=state.query.trim().toLowerCase();
   const list=modelList.filter(m=>(state.modelFilter==='전체'||m.group===state.modelFilter)&&[m.name,m.type,m.easy,m.learning].join(' ').toLowerCase().includes(q));
-  return list.length?list.map(m=>
-    '<article class="card model-card"><div class="model-card-top"><h3>'+esc(m.name)+'</h3><span class="tag ai">'+esc(m.type)+'</span></div>'+
-    '<p>'+esc(m.easy)+'</p>'+
-    '<details><summary>자세히 보기</summary><p><strong>학습 방식:</strong> '+esc(m.learning)+'<br><strong>버전 기준:</strong> '+esc(m.version)+'</p></details></article>'
-  ).join(''):'<p class="quiet-note" style="grid-column:1/-1;margin:20px 0">조건에 맞는 AI가 없어요.</p>';
+  return list.length?list.map(m=>{
+    const cur=state.modelVersions?.[m.id]||versionPresets[0];
+    return '<article class="card model-card"><div class="model-card-top"><h3>'+esc(m.name)+'</h3><span class="tag ai">'+esc(m.type)+'</span></div>'+
+      '<p>'+esc(m.easy)+'</p>'+
+      '<div class="ver-row"><span>버전 기준</span><select data-model-ver="'+m.id+'" aria-label="'+esc(m.name)+' 버전 선택">'+
+        versionPresets.map(v=>'<option'+(v===cur?' selected':'')+'>'+esc(v)+'</option>').join('')+
+      '</select></div>'+
+      '<details><summary>학습 방식 보기</summary><p>'+esc(m.learning)+'</p></details></article>';
+  }).join(''):'<p class="quiet-note" style="grid-column:1/-1;margin:20px 0">조건에 맞는 AI가 없어요.</p>';
 }
 function modelsView(){
   return '<div class="page-head"><div><h1>AI 모델 쉽게 보기</h1><p>이름은 어려워 보여도, 언제 쓰는지 한 줄만 알면 됩니다.</p></div></div>'+
@@ -1092,19 +1124,64 @@ function closeNav(){
   document.querySelector('#mobile-menu').setAttribute('aria-expanded','false');
 }
 
+function exportChartPng(){
+  const svg=document.querySelector('#result-chart-wrap svg');
+  const d=state.dataset;
+  if(!svg||!d){toast('저장할 차트를 찾지 못했습니다.');return;}
+  const rep=buildResultData(d);
+  const base=(d.name||d.file||'chart').replace(/\.[^.]+$/,'').replace(/[^\w가-힣-]+/g,'_');
+  const clone=svg.cloneNode(true);
+  clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+  clone.setAttribute('width','920');
+  clone.setAttribute('height','440');
+  clone.style.fontFamily='"Pretendard","Noto Sans KR","Malgun Gothic",Arial,sans-serif';
+  const svgData=new XMLSerializer().serializeToString(clone);
+  const svgUrl=URL.createObjectURL(new Blob([svgData],{type:'image/svg+xml;charset=utf-8'}));
+  const img=new Image();
+  img.onload=()=>{
+    try{
+      const canvas=document.createElement('canvas');
+      canvas.width=1000;canvas.height=540;
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle='#172733';ctx.font='700 26px "Pretendard","Noto Sans KR","Malgun Gothic",sans-serif';
+      ctx.fillText(rep.title,40,48);
+      ctx.drawImage(img,40,72,920,440);
+      URL.revokeObjectURL(svgUrl);
+      canvas.toBlob(blob=>{
+        if(!blob){toast('PNG 변환에 실패했습니다.');return;}
+        const url=URL.createObjectURL(blob);
+        const a=document.createElement('a');a.href=url;a.download=base+'_차트.png';document.body.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),5000);
+        toast('보고서용 차트 이미지(PNG)를 저장했습니다.');
+      },'image/png');
+    }catch{
+      URL.revokeObjectURL(svgUrl);
+      downloadFile(base+'_차트.svg',svgData,'image/svg+xml;charset=utf-8');
+      toast('차트를 SVG 이미지로 저장했습니다.');
+    }
+  };
+  img.onerror=()=>{
+    URL.revokeObjectURL(svgUrl);
+    downloadFile(base+'_차트.svg',svgData,'image/svg+xml;charset=utf-8');
+    toast('차트를 SVG 이미지로 저장했습니다.');
+  };
+  img.src=svgUrl;
+}
+
 function exportReport(type){
   const d=state.dataset;if(!d)return;
   const rep=buildResultData(d),total=rep.values.reduce((a,b)=>a+b,0)||1;
   const base=(d.name||d.file||'result').replace(/\.[^.]+$/,'').replace(/[^\w가-힣-]+/g,'_');
   if(type==='md'){
-    const text=['# '+rep.title,'','- 결론: '+rep.oneLine,'- 사용 AI: '+rep.m.name,'','| 구분 | 수치 | 비중 |','| --- | ---: | ---: |',...rep.labels.map((l,i)=>'| '+l+' | '+rep.values[i].toLocaleString()+rep.unit+' | '+(rep.values[i]/total*100).toFixed(1)+'% |')].join('\n');
-    copyText(text,'보고서용 요약 글을 복사했어요.');
+    const text=['# '+rep.title,'','- 사용 AI: '+rep.m.name,'','| 구분 | 수치 | 비중 |','| --- | ---: | ---: |',...rep.labels.map((l,i)=>'| '+l+' | '+rep.values[i].toLocaleString()+rep.unit+' | '+(rep.values[i]/total*100).toFixed(1)+'% |')].join('\n');
+    copyText(text,'보고서용 표를 클립보드에 복사했습니다.');
   }else if(type==='csv'){
     downloadFile(base+'_요약.csv',toCsv(['구분','수치','단위','비중(%)'],rep.labels.map((l,i)=>[l,rep.values[i],rep.unit,(rep.values[i]/total*100).toFixed(1)])),'text/csv;charset=utf-8');
-    toast('요약표 CSV를 저장했어요.');
+    toast('요약표 CSV를 저장했습니다.');
   }else{
-    downloadFile(base+'_결과.json',JSON.stringify({title:rep.title,file:d.file,model:rep.m.name,conclusion:rep.oneLine,items:rep.labels.map((l,i)=>({label:l,value:rep.values[i],unit:rep.unit,share_pct:Number((rep.values[i]/total*100).toFixed(1))}))},null,2),'application/json;charset=utf-8');
-    toast('JSON 파일을 저장했어요.');
+    downloadFile(base+'_결과.json',JSON.stringify({title:rep.title,file:d.file,model:rep.m.name,version:state.modelVersions?.[rep.m.id]||versionPresets[0],items:rep.labels.map((l,i)=>({label:l,value:rep.values[i],unit:rep.unit,share_pct:Number((rep.values[i]/total*100).toFixed(1))}))},null,2),'application/json;charset=utf-8');
+    toast('데이터 레이크용 JSON을 저장했습니다.');
   }
 }
 
@@ -1132,10 +1209,11 @@ document.addEventListener('click',e=>{
     case 'download-source':downloadOriginalSource();break;
     case 'close-source':document.querySelector('#source-dialog')?.close();break;
     case 'guide-tab':state.guideTab=id;render();document.querySelector('.fold-box')?.setAttribute('open','');break;
-    case 'copy-tpl':copyText(templates[state.guideTab]||templates.md,'표준 양식을 복사했어요.');break;
-    case 'down-tpl':downloadFile(state.guideTab==='json'?'표준양식.json':'표준양식.md',templates[state.guideTab]||templates.md,'text/plain;charset=utf-8');toast('샘플 파일을 저장했어요.');break;
+    case 'copy-tpl':copyText(templates[state.guideTab]||templates.md,'표준 양식을 복사했습니다.');break;
+    case 'down-tpl':downloadFile(state.guideTab==='json'?'표준양식.json':'표준양식.md',templates[state.guideTab]||templates.md,'text/plain;charset=utf-8');toast('샘플 파일을 저장했습니다.');break;
     case 'model-filter':state.modelFilter=id;refreshModels();break;
-    case 'export-html-csv':if(state.dataset?.htmlTableExtracted){downloadFile((state.dataset.file||'table').replace(/\.[^.]+$/,'')+'.csv',toCsv(state.dataset.cols,state.dataset.rows),'text/csv;charset=utf-8');toast('CSV로 저장했어요.');}break;
+    case 'export-html-csv':if(state.dataset?.htmlTableExtracted){downloadFile((state.dataset.file||'table').replace(/\.[^.]+$/,'')+'.csv',toCsv(state.dataset.cols,state.dataset.rows),'text/csv;charset=utf-8');toast('CSV로 저장했습니다.');}break;
+    case 'export-png':exportChartPng();break;
     case 'export-md':exportReport('md');break;
     case 'export-csv':exportReport('csv');break;
     case 'export-json':exportReport('json');break;
@@ -1144,6 +1222,12 @@ document.addEventListener('click',e=>{
   }
 });
 
+document.addEventListener('change',e=>{
+  if(e.target.dataset.modelVer){
+    state.modelVersions[e.target.dataset.modelVer]=e.target.value;
+    toast('선택한 버전 기준을 반영했습니다.');
+  }
+});
 document.addEventListener('input',e=>{
   if(e.target.id==='model-search'){state.query=e.target.value;state.modelFilter='전체';refreshModels();}
 });
