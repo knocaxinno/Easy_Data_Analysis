@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 FilterOp = Literal["==", "!=", ">", ">=", "<", "<=", "in", "contains"]
 TaskType = Literal[
-    "comprehensive", "profile", "aggregate", "predict", "classify",
+    "query", "comprehensive", "profile", "aggregate", "predict", "classify",
     "forecast", "anomaly", "cluster", "doc_structure",
 ]
 ModelChoice = Literal[
@@ -56,6 +56,7 @@ class AnalysisPlan(BaseModel):
     data_type: Literal["tabular", "document"] = "tabular"
     status: Literal["ready", "clarify", "unsupported"] = "ready"
     clarification: Optional[str] = None
+    inference_note: Optional[str] = None
     preprocessing: PreprocessingPlan = Field(default_factory=PreprocessingPlan)
     analysis: AnalysisSpec = Field(default_factory=AnalysisSpec)
     output: OutputSpec = Field(default_factory=OutputSpec)

@@ -122,6 +122,69 @@ def _clean_numeric_series(s: pd.Series) -> pd.Series:
     return s
 
 
+_SUMMARY_ROW_LABELS = {
+    "합계", "총계", "계", "소계", "평균", "전체", "전국", "합 계", "총 계",
+    "total", "subtotal", "grand total", "average", "sum",
+}
+
+
+def _clean_public_table(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.dropna(how="all").reset_index(drop=True)
+    if df.empty:
+        return df
+
+    # 1) Auto-promote real header when row 0 was a title banner (many 'Unnamed:' cols)
+    unnamed_cnt = sum(1 for c in df.columns if str(c).strip().startswith("Unnamed:") or not str(c).strip())
+    if len(df.columns) >= 3 and unnamed_cnt / len(df.columns) >= 0.45 and len(df) >= 3:
+        for r_idx in range(min(4, len(df) - 2)):
+            cand = [str(v).strip() if pd.notna(v) else "" for v in df.iloc[r_idx].tolist()]
+            filled = [x for x in cand if x and x.lower() != "nan"]
+            if len(filled) >= max(2, int(len(df.columns) * 0.5)):
+                df = df.iloc[r_idx + 1:].reset_index(drop=True)
+                df.columns = [c if c and c.lower() != "nan" else f"열_{i+1}" for i, c in enumerate(cand)]
+                break
+
+    # 2) Clean and deduplicate column names
+    seen_cols: dict[str, int] = {}
+    new_cols: list[str] = []
+    for i, c in enumerate(df.columns):
+        base = re.sub(r"\s+", " ", str(c).strip()) if pd.notna(c) else ""
+        if not base or base.startswith("Unnamed:"):
+            base = f"열_{i+1}"
+        if base in seen_cols:
+            seen_cols[base] += 1
+            new_cols.append(f"{base}_{seen_cols[base]}")
+        else:
+            seen_cols[base] = 1
+            new_cols.append(base)
+    df.columns = new_cols
+
+    # 3) Drop unit-only metadata row right below header (e.g., '(단위: 천배럴)', '(%)', '(건)')
+    if len(df) >= 3:
+        first_vals = [str(v).strip() for v in df.iloc[0].tolist() if pd.notna(v) and str(v).strip()]
+        unit_hits = sum(
+            1 for v in first_vals
+            if "단위" in v or re.fullmatch(r"[\(\[]?[가-힣a-zA-Z%°℃㎡³/·]+[\)\]]?", v) and (v.startswith("(") or v.startswith("["))
+        )
+        if first_vals and unit_hits >= max(1, int(len(first_vals) * 0.5)):
+            # Verify next row has numeric content before dropping
+            next_nums = sum(
+                1 for v in df.iloc[1].tolist()
+                if pd.notna(v) and re.fullmatch(r"-?[\d,]+(\.\d+)?", str(v).strip())
+            )
+            if next_nums >= 1:
+                df = df.iloc[1:].reset_index(drop=True)
+
+    # 4) Drop trailing/inline summary rows (합계, 총계, 계, 소계, 평균) in the first column
+    if len(df) >= 3:
+        first_col = df.columns[0]
+        is_summary = df[first_col].astype(str).str.strip().str.lower().isin(_SUMMARY_ROW_LABELS)
+        if is_summary.any() and (~is_summary).sum() >= 2:
+            df = df.loc[~is_summary].reset_index(drop=True)
+
+    return df
+
+
 def load_dataframe(filename: str, raw: bytes) -> pd.DataFrame:
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext == "csv":
@@ -150,7 +213,7 @@ def load_dataframe(filename: str, raw: bytes) -> pd.DataFrame:
     else:
         raise ValueError(f"표 분석을 지원하지 않는 파일 형식입니다: .{ext}")
 
-    df.columns = [str(c).strip() or f"열_{i+1}" for i, c in enumerate(df.columns)]
+    df = _clean_public_table(df)
     df = df.dropna(how="all")
     for col in df.columns:
         df[col] = _clean_numeric_series(df[col])

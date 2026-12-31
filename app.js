@@ -681,9 +681,9 @@ function setupView(){
     : '';
   const promptSection=backendStatus.online
     ? '<section class="fabrix-section">'+
-        '<div class="fabrix-sec-head"><h2>분석 지시문 <span style="font-weight:500;color:var(--muted);font-size:13px">(선택)</span></h2>'+codeBox+'</div>'+
+        '<div class="fabrix-sec-head"><h2>분석 지시문 <span style="font-weight:500;color:var(--muted);font-size:13px">(선택 · 입력 시 지시문 의도 우선 실행)</span></h2>'+codeBox+'</div>'+
         '<div class="prompt-box">'+
-          '<textarea id="prompt-input" class="prompt-textarea" placeholder="원하는 분석 조건이나 질문을 자유롭게 입력하십시오. 비워두면 위 분석 항목대로 자동 실행합니다.">'+esc(state.prompt)+'</textarea>'+
+          '<textarea id="prompt-input" class="prompt-textarea" placeholder="조건 조회·비교(예: 연도별 평균 대비 30% 이상 낮은 지역 찾기)나 원하는 분석 질문을 자유롭게 입력하십시오. 비워두면 위 분석 항목대로 실행합니다.">'+esc(state.prompt)+'</textarea>'+
         '</div>'+
       '</section>'
     : '';
@@ -716,20 +716,64 @@ function setupView(){
     (previewBody?'<details class="fold-box"><summary><span>데이터 미리보기</span></summary><div class="fold-body">'+previewBody+'</div></details>':'');
 }
 
-/* 경량 순수 SVG 차트 (FabriX Blue 팔레트) */
+/* 경량 순수 SVG 차트 (FabriX Blue 팔레트 · 항목 많거나 라벨 길면 가로 막대 자동 전환) */
 function svgBarChart(labels,values,unit){
-  const max=Math.max(...values,1);
+  const nums=values.map(v=>Number(v)||0);
+  const hasNeg=nums.some(v=>v<0);
+  const longest=Math.max(...labels.map(l=>String(l||'').length),0);
+  if(labels.length>=7||longest>=8){
+    const W=480,rowH=28,pL=112,pR=72,pT=14,pB=16;
+    const H=Math.max(180,pT+pB+labels.length*rowH);
+    const cw=W-pL-pR;
+    const maxAbs=Math.max(...nums.map(v=>Math.abs(v)),1);
+    const zeroX=hasNeg?pL+cw*0.5:pL;
+    const scale=hasNeg?(cw*0.48/maxAbs):(cw/maxAbs);
+    const axis='<line x1="'+zeroX.toFixed(1)+'" y1="'+(pT-4)+'" x2="'+zeroX.toFixed(1)+'" y2="'+(H-pB+4)+'" stroke="#b8c2d1" stroke-width="1"/>';
+    const bars=labels.map((l,i)=>{
+      const v=nums[i],y=pT+i*rowH+4,bh=18;
+      const w=Math.max(3,Math.abs(v)*scale);
+      const x=v>=0?zeroX:zeroX-w;
+      const lbl=String(l||'').length>12?String(l).slice(0,11)+'…':String(l||'');
+      const valX=v>=0?(x+w+6):(x-6);
+      const anchor=v>=0?'start':'end';
+      const fill=hasNeg&&v<0?'#1b3c7c':palette[i%palette.length];
+      return '<text x="'+(pL-8)+'" y="'+(y+13)+'" text-anchor="end" font-size="11.5" fill="#334155">'+esc(lbl)+'</text>'+
+        '<rect x="'+x.toFixed(1)+'" y="'+y+'" width="'+w.toFixed(1)+'" height="'+bh+'" rx="4" fill="'+fill+'"/>'+
+        '<text x="'+valX.toFixed(1)+'" y="'+(y+13)+'" text-anchor="'+anchor+'" font-size="11" font-weight="700" fill="#191f28">'+v.toLocaleString()+esc(unit)+'</text>';
+    }).join('');
+    return '<svg class="svg-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="분석 결과 가로 막대 차트">'+axis+bars+'</svg>';
+  }
   const W=480,H=224,pL=48,pR=16,pT=26,pB=38;
   const cw=W-pL-pR,ch=H-pT-pB,step=cw/Math.max(1,labels.length),bw=Math.min(54,Math.max(20,step*0.46));
-  const longest=Math.max(...labels.map(l=>String(l||'').length),0);
-  const fs=labels.length>=6||longest>=9?10:11.5;
+  const fs=labels.length>=6||longest>=7?10.5:11.5;
+  if(hasNeg){
+    const maxV=Math.max(...nums,0),minV=Math.min(...nums,0),span=Math.max(1e-6,maxV-minV);
+    const zeroY=pT+ch*(maxV/span);
+    const grid=[maxV,0,minV].filter((v,i,a)=>a.indexOf(v)===i).map(gv=>{
+      const y=(pT+ch*((maxV-gv)/span)).toFixed(1);
+      return '<line x1="'+pL+'" y1="'+y+'" x2="'+(W-pR)+'" y2="'+y+'" stroke="'+(gv===0?'#94a3b8':'#edf1f7')+'" stroke-width="'+(gv===0?'1.3':'1')+'"/>'+
+        '<text x="'+(pL-8)+'" y="'+(Number(y)+4)+'" text-anchor="end" font-size="11" fill="#788494">'+Math.round(gv).toLocaleString()+'</text>';
+    }).join('');
+    const bars=labels.map((l,i)=>{
+      const v=nums[i],x=pL+step*i+(step-bw)/2;
+      const barTop=v>=0?pT+ch*((maxV-v)/span):zeroY;
+      const h=Math.max(3,Math.abs(v)/span*ch);
+      const lblY=v>=0?(barTop-7):(barTop+h+13);
+      const lbl=String(l||'').length>13?String(l).slice(0,12)+'…':String(l||'');
+      return '<rect x="'+x.toFixed(1)+'" y="'+barTop.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="4" fill="'+(v<0?'#1b3c7c':palette[i%palette.length])+'"/>'+
+        '<text x="'+(x+bw/2).toFixed(1)+'" y="'+Math.max(14,Math.min(H-24,lblY)).toFixed(1)+'" text-anchor="middle" font-size="'+fs+'" font-weight="700" fill="#191f28">'+v.toLocaleString()+esc(unit)+'</text>'+
+        '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(H-10)+'" text-anchor="middle" font-size="'+fs+'" fill="#4e5968">'+esc(lbl)+'</text>';
+    }).join('');
+    return '<svg class="svg-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="분석 결과 막대 차트">'+grid+bars+'</svg>';
+  }
+  const max=Math.max(...nums,1);
   const grid=[0,0.5,1].map(r=>{
     const y=(pT+ch*(1-r)).toFixed(1);
     return '<line x1="'+pL+'" y1="'+y+'" x2="'+(W-pR)+'" y2="'+y+'" stroke="'+(r===0?'#b8c2d1':'#edf1f7')+'" stroke-width="1"/>'+
       '<text x="'+(pL-8)+'" y="'+(Number(y)+4)+'" text-anchor="end" font-size="11" fill="#788494">'+Math.round(max*r).toLocaleString()+'</text>';
   }).join('');
   const bars=labels.map((l,i)=>{
-    const v=values[i]||0,h=Math.max(3,ch*(v/max)),x=pL+step*i+(step-bw)/2,y=pT+ch-h;
+    const v=nums[i],h=Math.max(3,ch*(v/max)),x=pL+step*i+(step-bw)/2,y=pT+ch-h;
     const lbl=String(l||'').length>13?String(l).slice(0,12)+'…':String(l||'');
     return '<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="5" fill="'+palette[i%palette.length]+'"/>'+
       '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(y-8).toFixed(1)+'" text-anchor="middle" font-size="'+fs+'" font-weight="700" fill="#191f28">'+v.toLocaleString()+esc(unit)+'</text>'+
@@ -798,6 +842,7 @@ function buildResultData(d){
       colsTotal:r.metrics?.cols_total||(d.cols?.length||0),
       isReal:true,
       isCloudMl:true,
+      isQuery:r.executed_plan?.analysis?.task==='query',
       usedLlm:Boolean(r.used_llm),
       selectedModelName:r.selected_model||m.name,
       m
@@ -951,20 +996,24 @@ function resultsView(){
   if(!d||!state.result)return homeView();
   const rep=buildResultData(d);
   const selVer=getModelVersion(rep.m.id);
+  const hasNegVal=rep.values.some(v=>(Number(v)||0)<0);
   const sumAbs=rep.values.reduce((a,b)=>a+Math.max(0,Number(b)||0),0)||1;
+  const maxAbsVal=Math.max(...rep.values.map(v=>Math.abs(Number(v)||0)),1);
   const chart=(rep.chartType==='line'||state.task==='forecast')
     ? svgLineChart(rep.labels,rep.values,rep.unit,rep.forecastFromIdx)
     : svgBarChart(rep.labels,rep.values,rep.unit);
   const rows=rep.labels.map((l,i)=>{
-    const v=Number(rep.values[i])||0,pct=Math.max(0,Math.min(100,(Math.max(0,v)/sumAbs*100))).toFixed(1);
-    return '<tr><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td><td><div class="share-bar"><div class="share-track"><i style="width:'+pct+'%;background:'+palette[i%palette.length]+'"></i></div><span class="num" style="min-width:40px">'+pct+'%</span></div></td></tr>';
+    const v=Number(rep.values[i])||0;
+    const barW=hasNegVal?Math.max(0,Math.min(100,(Math.abs(v)/maxAbsVal*100))).toFixed(1):Math.max(0,Math.min(100,(Math.max(0,v)/sumAbs*100))).toFixed(1);
+    const barColor=hasNegVal&&v<0?'#1b3c7c':palette[i%palette.length];
+    return '<tr><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td><td><div class="share-bar"><div class="share-track"><i style="width:'+barW+'%;background:'+barColor+'"></i></div><span class="num" style="min-width:40px">'+(hasNegVal?'':barW+'%')+'</span></div></td></tr>';
   }).join('');
 
   const topAction=state.caseRef
     ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 사례 목록</button>'
     : '<button type="button" class="secondary-button" data-action="go" data-id="setup">분석 설정 변경</button>';
 
-  const badges=(rep.isCloudMl?'<span class="tag real">Python ML 실제 학습</span>':rep.isReal?'<span class="tag real">브라우저 실제 계산</span>':'')+
+  const badges=(rep.isQuery?'<span class="tag real">Python 데이터 질의 연산</span>':rep.isCloudMl?'<span class="tag real">Python ML 실제 학습</span>':rep.isReal?'<span class="tag real">브라우저 실제 계산</span>':'')+
     (rep.isCloudMl&&rep.colsTotal>1?'<span class="tag public">전체 '+rep.colsTotal+'개 열 반영</span>':'')+
     (rep.usedLlm?'<span class="tag gov">Gemini 종합 요약</span>':'')+
     (state.caseRef?'<span class="tag '+state.caseRef.badge+'">'+esc(state.caseRef.org)+'</span>':'')+
@@ -1106,10 +1155,10 @@ function guideView(){
       '<div class="spec-card-head"><h2>1. 시연 모델 사양 및 한계</h2><span>경량 프로토타입 기준 · 대용량·다중 DB 연계는 본 플랫폼 영역</span></div>'+
       '<div class="table-wrap"><table class="spec-table"><thead><tr><th>구분</th><th>현재 시연 환경 범위</th><th>한계 및 유의 사항</th></tr></thead><tbody>'+
         '<tr><td>입력 파일 수 · 용량</td><td>단일 파일 · 최대 15MB</td><td>다중 파일 자동 조인은 미지원입니다. 여러 표(연도별·이종 표)는 사전에 단일 시트로 병합해 올리십시오.</td></tr>'+
-        '<tr><td>표 학습 규모</td><td>최대 15,000행 · LLM 스키마 40열</td><td>15,000행 초과 파일은 최신 15,000행 기준으로 학습하며, 고유값 40개 초과 문자 열(ID 등)은 자동 제외됩니다.</td></tr>'+
-        '<tr><td>경량 ML 범위</td><td>LightGBM · XGBoost · RF · Ridge · ARIMA · ETS · Isolation Forest · K-Means</td><td>기본 하이퍼파라미터 기반 교차검증 비교용입니다. 대규모 딥러닝·정밀 튜닝은 외주 본 플랫폼에서 수행합니다.</td></tr>'+
+        '<tr><td>표 학습 규모</td><td>최대 15,000행 · 전체 열명(최대 400열)</td><td>15,000행 초과 파일은 최신 15,000행 기준으로 학습하며, 고유값 40개 초과 문자 열(ID 등)은 자동 제외됩니다.</td></tr>'+
+        '<tr><td>경량 ML · 질의 엔진</td><td>조건 질의(읽기 전용 Pandas) + 경량 ML(LightGBM·XGBoost·RF·Ridge·ARIMA·IF·K-Means)</td><td>조건 조회·비교는 읽기 전용 Pandas로 직접 산출하고, 예측·분류·추세·군집은 기본 경량 ML로 수행합니다.</td></tr>'+
         '<tr><td>시계열 · 문서 제약</td><td>단변량 추세 예측 · 문서 앞 6개 섹션(6,000자) Q&A</td><td>외생 변수를 포함한 복합 시계열이나 100쪽 이상 장문 전체 질의응답은 지원하지 않습니다.</td></tr>'+
-        '<tr><td>Gemini 2단계 보안</td><td>원본 미전송 (열 요약·샘플 3행만 전달)</td><td>임의 Python 코드 실행은 차단되며, 사전 정의된 필터·집계·모델 실행 계획(JSON) 범위 내에서만 동작합니다.</td></tr>'+
+        '<tr><td>Gemini 2단계 보안</td><td>원본 미전송 (열 요약·샘플 3행만 전달)</td><td>조건 질의 연산은 파일·네트워크·시스템 호출이 차단된 읽기 전용 AST 샌드박스(12초 제한) 내에서만 동작합니다.</td></tr>'+
         '<tr><td>데이터 보안 범위</td><td>공개 데이터 전용 (공공데이터포털 등)</td><td>사내 기밀·대외비·개인정보·폐지 문서는 업로드하지 마십시오.</td></tr>'+
       '</tbody></table></div>'+
     '</section>'+

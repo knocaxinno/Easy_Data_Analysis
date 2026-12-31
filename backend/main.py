@@ -15,6 +15,7 @@ from backend.llm_planner import (
     LLM_MODEL,
     check_access_allowed,
     generate_doc_qa,
+    generate_query_code,
     is_llm_available,
     plan_from_prompt,
     summarize_analysis_result,
@@ -27,6 +28,7 @@ from backend.ml_engine import (
     profile_dataframe,
     run_tabular_analysis,
 )
+from backend.query_engine import execute_query_code
 from backend.schemas import (
     AnalysisPlan,
     AnalysisResult,
@@ -64,7 +66,7 @@ MODEL_ALIAS_MAP = {
     "kmeans": "kmeans",
 }
 
-VALID_TASKS = {"comprehensive", "profile", "aggregate", "predict", "classify", "forecast", "anomaly", "cluster"}
+VALID_TASKS = {"query", "comprehensive", "profile", "aggregate", "predict", "classify", "forecast", "anomaly", "cluster"}
 
 app = FastAPI(
     title="Easy Data Analysis API",
@@ -162,25 +164,69 @@ def _execute_tabular_pipeline(
             access_notice = "Gemini 연동이 설정되지 않아 자동 ML 모드로 실행했습니다."
 
     if plan.status in ("clarify", "unsupported"):
-        return AnalysisResult(
-            status=plan.status,
-            clarification=plan.clarification or "분석 대상 열 또는 조건을 구체적으로 입력해 주십시오.",
-            executed_plan=plan,
-            selected_model="none",
-            selected_model_reason="추가 확인 필요",
-            metrics={"rows_used": len(df)},
-            chart=ChartPayload(type="bar", title="입력 확인 필요", labels=["전체 행"], values=[float(len(df))], unit="행"),
-            tables=[],
-            report_summary=plan.clarification or "분석 요청을 처리하기 위해 추가 정보가 필요합니다.",
-            used_llm=used_llm,
-        )
+        if len(df) >= 2 and len(df.columns) >= 1:
+            reason = (plan.clarification or "").strip()
+            fallback_note = (
+                f"추론·대체 실행: {reason} → 파일에 존재하는 전체 열 기준으로 종합 분석을 자동 실행했습니다."
+                if reason
+                else "지시문과 정확히 일치하는 열이 없어 파일 전체 열 기준 종합 분석으로 대체 실행했습니다."
+            )
+            plan = AnalysisPlan(
+                data_type="tabular",
+                status="ready",
+                inference_note=fallback_note,
+                analysis=AnalysisSpec(
+                    task="comprehensive",
+                    target_column=clean_target,
+                    feature_columns=[],
+                    model=norm_model,  # type: ignore[arg-type]
+                ),
+            )
+        else:
+            return AnalysisResult(
+                status=plan.status,
+                clarification=plan.clarification or "분석 대상 열 또는 조건을 구체적으로 입력해 주십시오.",
+                executed_plan=plan,
+                selected_model="none",
+                selected_model_reason="추가 확인 필요",
+                metrics={"rows_used": len(df)},
+                chart=ChartPayload(type="bar", title="입력 확인 필요", labels=["전체 행"], values=[float(len(df))], unit="행"),
+                tables=[],
+                report_summary=plan.clarification or "분석 요청을 처리하기 위해 추가 정보가 필요합니다.",
+                used_llm=used_llm,
+            )
 
-    try:
-        result = run_tabular_analysis(df, plan)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"모델 학습 중 오류가 발생했습니다: {exc}") from exc
+    result: AnalysisResult | None = None
+    if plan.analysis.task == "query" and prompt.strip() and is_llm_available():
+        last_err = ""
+        for attempt in range(2):
+            code, ok_gen, gen_err = generate_query_code(
+                prompt,
+                profile,
+                inference_note=plan.inference_note or "",
+                prev_error=last_err,
+            )
+            if not ok_gen:
+                last_err = gen_err
+                break
+            try:
+                result = execute_query_code(code, df, plan)
+                used_llm = True
+                break
+            except Exception as exc:
+                last_err = f"{type(exc).__name__}: {exc}"
+        if result is None:
+            fallback_msg = f"조건 질의 연산 재시도 실패({last_err[:120]})로 전체 열 종합 분석으로 대체 실행했습니다."
+            plan.analysis.task = "comprehensive"
+            plan.inference_note = f"{plan.inference_note} / {fallback_msg}" if plan.inference_note else fallback_msg
+
+    if result is None:
+        try:
+            result = run_tabular_analysis(df, plan)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"모델 학습 중 오류가 발생했습니다: {exc}") from exc
 
     should_summarize = (
         result.status == "ok"
@@ -204,8 +250,9 @@ def _execute_tabular_pipeline(
                 used_llm = True
 
     result.used_llm = used_llm
-    if access_notice:
-        result.metrics["notice"] = access_notice
+    notices = [n for n in [plan.inference_note, access_notice] if n and n.strip()]
+    if notices:
+        result.metrics["notice"] = " / ".join(notices)
     return result
 
 
