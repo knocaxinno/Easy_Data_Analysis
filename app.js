@@ -640,9 +640,10 @@ function setupView(){
   }
 
   const numCols=window.EDEngine?window.EDEngine.getNumericCols(d):[];
-  const isTabularTask=['classify','forecast','anomaly','predict','cluster'].includes(state.task);
+  const isTargetTask=['classify','forecast','predict'].includes(state.task);
+  const targetLabelMap={classify:'분류할 기준',forecast:'추세 볼 항목',predict:'예측할 항목'};
   let targetRow='';
-  if(isTabularTask&&d.cols?.length>=2){
+  if(isTargetTask&&d.cols?.length>=2){
     const selectableCols=(backendStatus.online&&state.task==='classify')
       ? d.cols.map((label,i)=>({label,i}))
       : numCols;
@@ -652,10 +653,10 @@ function setupView(){
         : (numCols.length?window.EDEngine.pickDefaultTargetCol(d,numCols):selectableCols[selectableCols.length-1].i);
       const ctrl=selectableCols.length<=5
         ? selectableCols.map(c=>'<button type="button" class="version-pill" data-action="pick-target-col" data-col="'+c.i+'" aria-pressed="'+(c.i===activeIdx)+'">'+esc(c.label)+'</button>').join('')
-        : '<select class="target-select" data-target-col="1" aria-label="분석 목표 열 선택">'+
+        : '<select class="target-select" data-target-col="1" aria-label="분석 기준 열 선택">'+
             selectableCols.map(c=>'<option value="'+c.i+'"'+(c.i===activeIdx?' selected':'')+'>'+esc(c.label)+'</option>').join('')+
           '</select>';
-      targetRow='<div class="setting-row"><span class="setting-label">'+(backendStatus.online?'목표 열 (전체 투입)':'분석 대상 열')+'</span><div class="setting-control">'+ctrl+'</div></div>';
+      targetRow='<div class="setting-row"><span class="setting-label">'+(targetLabelMap[state.task]||'분석 기준 항목')+'</span><div class="setting-control">'+ctrl+'</div></div>';
     }
   }
 
@@ -717,9 +718,10 @@ function setupView(){
 /* 경량 순수 SVG 차트 (FabriX Blue 팔레트) */
 function svgBarChart(labels,values,unit){
   const max=Math.max(...values,1);
-  const W=460,H=220,pL=48,pR=16,pT=26,pB=36;
-  const cw=W-pL-pR,ch=H-pT-pB,step=cw/Math.max(1,labels.length),bw=Math.min(52,Math.max(20,step*0.48));
-  const fs=labels.length>=6?10.5:12;
+  const W=480,H=224,pL=48,pR=16,pT=26,pB=38;
+  const cw=W-pL-pR,ch=H-pT-pB,step=cw/Math.max(1,labels.length),bw=Math.min(54,Math.max(20,step*0.46));
+  const longest=Math.max(...labels.map(l=>String(l||'').length),0);
+  const fs=labels.length>=6||longest>=9?10:11.5;
   const grid=[0,0.5,1].map(r=>{
     const y=(pT+ch*(1-r)).toFixed(1);
     return '<line x1="'+pL+'" y1="'+y+'" x2="'+(W-pR)+'" y2="'+y+'" stroke="'+(r===0?'#b8c2d1':'#edf1f7')+'" stroke-width="1"/>'+
@@ -727,9 +729,10 @@ function svgBarChart(labels,values,unit){
   }).join('');
   const bars=labels.map((l,i)=>{
     const v=values[i]||0,h=Math.max(3,ch*(v/max)),x=pL+step*i+(step-bw)/2,y=pT+ch-h;
+    const lbl=String(l||'').length>13?String(l).slice(0,12)+'…':String(l||'');
     return '<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="5" fill="'+palette[i%palette.length]+'"/>'+
       '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(y-8).toFixed(1)+'" text-anchor="middle" font-size="'+fs+'" font-weight="700" fill="#191f28">'+v.toLocaleString()+esc(unit)+'</text>'+
-      '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(H-12)+'" text-anchor="middle" font-size="'+fs+'" fill="#4e5968">'+esc(l)+'</text>';
+      '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(H-12)+'" text-anchor="middle" font-size="'+fs+'" fill="#4e5968">'+esc(lbl)+'</text>';
   }).join('');
   return '<svg class="svg-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="분석 결과 막대 차트">'+grid+bars+'</svg>';
 }
@@ -922,19 +925,8 @@ function buildResultData(d){
   return {...map,isReal:false,m};
 }
 
-function inputPaneHtml(d){
+function resultFileBarHtml(d){
   const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':''].filter(Boolean).join(' · ');
-  let body='';
-  if(d.cols?.length&&d.rows?.length){
-    const showCols=d.cols.slice(0,4);
-    body='<div class="mini-table-wrap"><table><thead><tr>'+showCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
-      d.rows.slice(0,5).map(r=>'<tr>'+showCols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
-    '</tbody></table></div>';
-  }else if(d.textPreview){
-    body='<pre class="mini-doc">'+esc(d.textPreview.slice(0,380))+(d.textPreview.length>380?'\n…':'')+'</pre>';
-  }else{
-    body='<div class="mini-doc">'+esc(d.file||d.name)+' ('+esc((d.ext||'').toUpperCase())+(d.size?' · '+esc(d.size):'')+')</div>';
-  }
   const actions=['<button type="button" class="mini-btn" data-action="view-source">원본 전체 보기</button>'];
   if(d.rawFile){
     actions.push('<button type="button" class="mini-btn" data-action="open-raw-file">원본 열기 ↗</button>');
@@ -942,15 +934,17 @@ function inputPaneHtml(d){
   if(state.caseRef?.sourceUrl){
     actions.push('<a class="mini-btn link" href="'+esc(state.caseRef.sourceUrl)+'" target="_blank" rel="noopener noreferrer">공식 원문 ↗</a>');
   }
-  return '<section class="card io-pane">'+
-    '<div class="pane-label"><span class="pane-badge">입력 데이터</span><span class="snapshot-meta">'+esc(meta)+'</span></div>'+
-    '<span class="file-chip"><span>'+esc((d.ext||'FILE').toUpperCase())+'</span>'+esc(d.file||d.name)+'</span>'+
-    body+
-    '<div class="snapshot-actions">'+actions.join('')+'</div>'+
+  return '<section class="card result-file-bar">'+
+    '<div class="result-file-left">'+
+      '<span class="pane-badge">입력 파일</span>'+
+      '<span class="file-chip"><span>'+esc((d.ext||'FILE').toUpperCase())+'</span>'+esc(d.file||d.name)+'</span>'+
+      (meta?'<span class="snapshot-meta">'+esc(meta)+'</span>':'')+
+    '</div>'+
+    '<div class="result-file-actions">'+actions.join('')+'</div>'+
   '</section>';
 }
 
-/* 3. 결과 화면 — [왼쪽: 입력 데이터] → [오른쪽: 결과물(차트 + 요약표)] */
+/* 3. 결과 화면 — [상단: 입력 파일 1줄 요약 바] + [전체 폭: 분석 결과(요약 · 차트 · 표)] */
 function resultsView(){
   const d=state.dataset;
   if(!d||!state.result)return homeView();
@@ -976,31 +970,37 @@ function resultsView(){
     '<span class="tag ai">'+esc(rep.selectedModelName||rep.m.name)+(rep.isCloudMl?'':' · '+esc(selVer))+'</span>';
 
   const noticeBar=rep.notice?'<div class="tip-bar warn"><span>'+esc(rep.notice)+'</span></div>':'';
+  const fileBar=resultFileBarHtml(d);
 
   if(rep.clarification){
     return stepsBar('results')+
       '<div class="result-head"><div class="result-head-title"><h1>추가 확인 필요</h1>'+badges+'</div>'+topAction+'</div>'+
+      fileBar+
       noticeBar+
-      '<section class="clarify-box"><strong>지시문 또는 데이터 조건 확인이 필요합니다</strong><p>'+esc(rep.clarification)+'</p><div><button type="button" class="primary-button" data-action="go" data-id="setup">분석 설정으로 돌아가기</button></div></section>'+
-      inputPaneHtml(d);
+      '<section class="clarify-box"><strong>지시문 또는 데이터 조건 확인이 필요합니다</strong><p>'+esc(rep.clarification)+'</p><div><button type="button" class="primary-button" data-action="go" data-id="setup">분석 설정으로 돌아가기</button></div></section>';
   }
 
-  const summaryBox=(rep.isCloudMl&&rep.oneLine)
+  const summaryBox=(rep.oneLine)
     ? '<div class="summary-callout"><strong>'+(rep.usedLlm?'보고서 핵심 요약 (Gemini 검증 기반)':'핵심 요약')+'</strong>'+esc(rep.oneLine)+(rep.modelReason?'<span class="reason-line">선정 근거: '+esc(rep.modelReason)+'</span>':'')+'</div>'
     : '';
 
-  const outputPane='<section class="card io-pane output">'+
-    '<div class="pane-label"><span class="pane-badge out">결과물</span><span class="snapshot-meta">'+esc(rep.kpi2[1])+'</span></div>'+
+  const mainCard='<section class="card result-main-card">'+
+    '<div class="pane-label"><span class="pane-badge out">핵심 분석 결과</span><span class="snapshot-meta">'+esc(rep.kpi2[1])+'</span></div>'+
     summaryBox+
-    '<div class="output-visual" id="result-chart-wrap">'+chart+'</div>'+
-    '<div class="output-table-wrap"><table><thead><tr><th>구분</th><th class="num">수치</th><th>비중</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-    '<div class="export-row">'+
-      '<button type="button" class="secondary-button" data-action="export-png">차트 이미지(PNG)</button>'+
-      '<button type="button" class="secondary-button" data-action="export-md">표 복사</button>'+
-      '<span class="export-sep" aria-hidden="true"></span>'+
-      '<button type="button" class="secondary-button" data-action="export-csv" title="데이터 레이크·엑셀용 CSV 추출">CSV</button>'+
-      '<button type="button" class="secondary-button" data-action="export-json" title="데이터 레이크 적재용 JSON 추출">JSON</button>'+
-    '</div></section>';
+    '<div class="result-visual-split">'+
+      '<div class="output-visual" id="result-chart-wrap">'+chart+'</div>'+
+      '<div class="result-side-col">'+
+        '<div class="output-table-wrap"><table><thead><tr><th>구분</th><th class="num">수치</th><th>비중</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+        '<div class="export-row">'+
+          '<button type="button" class="secondary-button" data-action="export-png">차트 이미지(PNG)</button>'+
+          '<button type="button" class="secondary-button" data-action="export-md">표 복사</button>'+
+          '<span class="export-sep" aria-hidden="true"></span>'+
+          '<button type="button" class="secondary-button" data-action="export-csv" title="데이터 레이크·엑셀용 CSV 추출">CSV</button>'+
+          '<button type="button" class="secondary-button" data-action="export-json" title="데이터 레이크 적재용 JSON 추출">JSON</button>'+
+        '</div>'+
+      '</div>'+
+    '</div>'+
+  '</section>';
 
   const extraChartsHtml=(rep.extraCharts?.length)
     ? '<div class="multi-chart-grid">'+rep.extraCharts.map(ch=>{
@@ -1049,8 +1049,9 @@ function resultsView(){
 
   return stepsBar('results')+
     '<div class="result-head"><div class="result-head-title"><h1>'+esc(rep.title)+'</h1>'+badges+'</div>'+topAction+'</div>'+
+    fileBar+
     noticeBar+
-    '<div class="io-result-grid">'+inputPaneHtml(d)+'<div class="io-result-arrow" aria-hidden="true">→</div>'+outputPane+'</div>'+
+    mainCard+
     extraChartsHtml+
     extraTablesHtml+
     stdSection+

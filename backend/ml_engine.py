@@ -805,31 +805,93 @@ def run_tabular_analysis(df_raw: pd.DataFrame, plan: AnalysisPlan) -> AnalysisRe
         primary_col = spec.target_column if spec.target_column in use_cols else use_cols[0]
         grp = tmp.groupby("_cluster").agg(["count", "mean"])
         order = grp[(primary_col, "mean")].sort_values(ascending=False).index.tolist()
-        names = [f"그룹 {chr(65 + i)}" for i in range(len(order))]
         counts = [float(grp.loc[c, (primary_col, "count")]) for c in order]
 
-        show_cols = use_cols[:4]
+        g_means = {c: float(tmp[c].mean()) for c in use_cols}
+        g_stds = {c: float(tmp[c].std(ddof=0)) or 1.0 for c in use_cols}
+        cat_hint_cols = [
+            c for c in df.columns
+            if c not in use_cols
+            and 2 <= df[c].dropna().nunique() <= 15
+            and not re.search(r"일자|날짜|기준일|기준월|date|time|id|번호|코드", c, re.I)
+        ][:2]
+
+        def _short_col(col_name: str) -> str:
+            clean = re.sub(r"\([^)]*\)", "", col_name).strip()
+            return clean[:6] if len(clean) > 6 else clean
+
+        chart_names: list[str] = []
+        full_names: list[str] = []
+        trait_notes: list[str] = []
+        used_chart_names: set[str] = set()
+        rank_words = ["상위", "중상위", "중위", "중하위", "하위"]
+
+        for rank_idx, cid in enumerate(order):
+            c_mask = best_labels == cid
+            diffs: list[tuple[float, float, str, float]] = []
+            for c in use_cols:
+                cm = float(grp.loc[cid, (c, "mean")])
+                gm = g_means[c]
+                gs = g_stds[c]
+                z = (cm - gm) / gs if gs > 0 else 0.0
+                pct = ((cm - gm) / abs(gm) * 100.0) if abs(gm) > 1e-9 else 0.0
+                diffs.append((abs(z), z, c, pct))
+            diffs.sort(key=lambda x: x[0], reverse=True)
+
+            strong = [d for d in diffs if d[0] >= 0.45][:2]
+            dom_cat = ""
+            for cc in cat_hint_cols:
+                vc = df.loc[c_mask, cc].dropna().astype(str).value_counts(normalize=True)
+                if len(vc) and float(vc.iloc[0]) >= 0.65:
+                    dom_cat = f"{vc.index[0]} 중심({int(round(float(vc.iloc[0]) * 100))}%)"
+                    break
+
+            if strong:
+                short_parts = [f"{_short_col(d[2])}{'↑' if d[1] > 0 else '↓'}" for d in strong]
+                full_parts = [f"{re.sub(r'\\([^)]*\\)', '', d[2]).strip()} {'높음' if d[1] > 0 else '낮음'}" for d in strong]
+                short_lbl = "·".join(short_parts)
+                full_lbl = " · ".join(full_parts)
+                note_parts = [f"{re.sub(r'\\([^)]*\\)', '', d[2]).strip()} {d[3]:+.1f}%" for d in strong]
+                trait_txt = ", ".join(note_parts) + (f" ({dom_cat})" if dom_cat else "")
+            else:
+                rword = rank_words[min(rank_idx, len(rank_words) - 1)]
+                short_lbl = f"평균 수준({rword})" if len(order) > 1 else "평균 수준"
+                full_lbl = f"전체 평균 수준 ({_short_col(primary_col)} {rword})"
+                top_d = diffs[0]
+                trait_txt = f"전체 평균과 유사 ({re.sub(r'\\([^)]*\\)', '', top_d[2]).strip()} {top_d[3]:+.1f}%)" + (f", {dom_cat}" if dom_cat else "")
+
+            # Ensure unique chart labels
+            if short_lbl in used_chart_names:
+                rword = rank_words[min(rank_idx, len(rank_words) - 1)]
+                short_lbl = f"{short_lbl}({rword})"
+            used_chart_names.add(short_lbl)
+            chart_names.append(short_lbl)
+            full_names.append(full_lbl)
+            trait_notes.append(trait_txt)
+
+        show_cols = use_cols[:3]
         prof_rows = []
-        for name, cid in zip(names, order):
-            row_vals = [name, int(grp.loc[cid, (primary_col, "count")])]
+        for fname, note, cid in zip(full_names, trait_notes, order):
+            row_vals = [fname, int(grp.loc[cid, (primary_col, "count")]), note]
             for sc in show_cols:
                 row_vals.append(_round_num(float(grp.loc[cid, (sc, "mean")])))
             prof_rows.append(row_vals)
 
         tbl = ResultTable(
-            title="그룹별 주요 지표 평균 프로파일",
-            columns=["그룹", "건수", *[f"{c} 평균" for c in show_cols]],
+            title="유형별 주요 지표 · 자동 해석 프로파일",
+            columns=["유형 (자동 명명)", "건수", "주요 특징 (전체 평균 대비)", *[f"{c} 평균" for c in show_cols]],
             rows=prof_rows,
         )
+        top_cluster_desc = f"가장 특징적인 유형은 '{full_names[0]}'({int(counts[0])}건, {trait_notes[0]})입니다."
         return AnalysisResult(
             executed_plan=plan,
             selected_model=f"K-Means (K={best_k})",
-            selected_model_reason=f"실루엣 계수({best_sil:.3f})가 가장 높은 K={best_k}를 자동 선정했습니다.",
+            selected_model_reason=f"실루엣 계수({best_sil:.3f})가 가장 높은 K={best_k}를 선정하고 전체 평균 대비 지표 편차로 각 유형명을 자동 부여했습니다.",
             metrics={"rows_used": len(df), "rows_filtered": filtered_count, "best_k": best_k, "silhouette": round(best_sil, 3)},
             model_comparison=scores,
-            chart=ChartPayload(type="bar", title=f"다변량 군집 분포 (K={best_k})", labels=names, values=counts, unit="건"),
+            chart=ChartPayload(type="bar", title=f"유형별 데이터 분포 (K={best_k})", labels=chart_names, values=counts, unit="건"),
             tables=[tbl],
-            report_summary=f"전체 {len(use_cols)}개 수치 열을 기반으로 {len(df):,}건을 {best_k}개 그룹으로 분류했습니다(실루엣 계수 {best_sil:.3f}).",
+            report_summary=f"전체 {len(use_cols)}개 수치 열 기준으로 {len(df):,}건을 {best_k}개 유형({', '.join(chart_names)})으로 분류했습니다. {top_cluster_desc}",
         )
 
     # 6. PREDICT / CLASSIFY (전체 열 투입 + 경량 모델 자동 토너먼트 + 변수 중요도)
