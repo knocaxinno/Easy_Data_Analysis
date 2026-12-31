@@ -455,6 +455,11 @@ let state = {
   model:null,
   targetCol:null,
   prompt:'',
+  refinedPrompt:'',
+  refinedMode:'',
+  refinedReplacements:[],
+  promptChat:[],
+  refiningPrompt:false,
   accessCode:savedAccessCode,
   apiResult:null,
   apiDoc:null,
@@ -572,10 +577,10 @@ function homeView(){
       resume+
       '<div id="dropzone" class="dropzone">'+
         '<div class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg></div>'+
-        '<strong>파일을 끌어다 놓거나 선택하십시오</strong>'+
+        '<strong>파일 1개 또는 여러 개를 끌어다 놓거나 선택하십시오</strong>'+
         '<p class="sub">CSV · Excel(XLSX) · HWPX · DOCX · HTML · JSON · MD · TXT · PDF · 이미지 · 음성</p>'+
         '<button type="button" class="primary-button big" data-action="choose-file">파일 선택</button>'+
-        '<input type="file" id="local-file" class="file-input" accept="'+supportedExts.map(e=>'.'+e).join(',')+'" aria-label="파일 선택" tabindex="-1">'+
+        '<input type="file" id="local-file" class="file-input" multiple accept="'+supportedExts.map(e=>'.'+e).join(',')+'" aria-label="파일 선택" tabindex="-1">'+
       '</div>'+
       '<div class="quick-samples"><p class="section-label">샘플 데이터로 바로 실행</p><div class="sample-cards">'+
         sampleDefs.map(s=>'<button type="button" class="sample-card" data-action="sample" data-id="'+s.id+'">'+
@@ -585,7 +590,7 @@ function homeView(){
         '</button>').join('')+
       '</div></div>'+
       '<div class="guide-link-strip">'+
-        '<span>공개 데이터 전용 · 단일 파일(최대 15MB · 표 15,000행 학습)</span>'+
+        '<span>공개 데이터 전용 · 다중 표 파일 자동 병합 지원 (최대 15MB · 표 15,000행 학습)</span>'+
         '<button type="button" class="text-button" data-action="go" data-id="guide">시연 한계 · 전처리 가이드 →</button>'+
       '</div>'+
     '</div>';
@@ -596,6 +601,85 @@ function fileKind(d){
   if(d.cols?.length&&d.rows?.some(r=>r.some(v=>csvNumber(v)!==null)))return {label:'수치표형 · 예측/분류',cls:''};
   if(['csv','xlsx','xls'].includes(d.ext))return {label:'수치표형 · 예측/분류',cls:''};
   return {label:'문서형 · 검색/요약',cls:'doc'};
+}
+
+function buildDynamicStarters(d){
+  if(!d?.cols?.length)return [];
+  const cols=d.cols;
+  const first=cols[0]||'기준';
+  const numCols=window.EDEngine?window.EDEngine.getNumericCols(d):[];
+  const isWideTime=/연도|년도|년|월|일자|기간|date|year/i.test(first)&&numCols.length>=6;
+  if(isWideTime){
+    return [
+      first+'별로 전체 평균 대비 30% 이상 낮은 항목 찾아줘',
+      '3년 단위로 묶어서 변동 폭이 가장 큰 상위 10개 항목 찾아줘',
+      '최근 '+first+' 기준 상위 10개 항목 비교해줘'
+    ];
+  }
+  const numName=(numCols[numCols.length-1]?.label)||cols[cols.length-1]||'수치';
+  const catCol=cols.find((c,i)=>i!==(numCols[numCols.length-1]?.i)&&!/id|번호|코드/i.test(c))||first;
+  return [
+    catCol+'별 '+numName+' 평균 비교하고 상위 5개 뽑아줘',
+    numName+'이 전체 평균 대비 30% 이상 차이나는 항목 찾아줘',
+    '전체 데이터에서 특이 변동이 큰 항목과 원인 요약해줘'
+  ];
+}
+
+function highlightRefinedPrompt(text,replacements){
+  const src=String(text||'');
+  const reps=(replacements||[]).filter(r=>r&&r.after&&src.includes(r.after));
+  if(!reps.length)return esc(src);
+  const ranges=[];
+  const sorted=[...reps].sort((a,b)=>b.after.length-a.after.length);
+  for(const r of sorted){
+    let pos=0;
+    while((pos=src.indexOf(r.after,pos))!==-1){
+      const end=pos+r.after.length;
+      if(!ranges.some(x=>pos<x.end&&end>x.start)){
+        ranges.push({start:pos,end,before:r.before||'',after:r.after});
+        break;
+      }
+      pos=end;
+    }
+  }
+  ranges.sort((a,b)=>a.start-b.start);
+  let out='',cur=0;
+  ranges.forEach((rg,idx)=>{
+    if(rg.start>cur)out+=esc(src.slice(cur,rg.start));
+    const tip=rg.before?'원본 표현: '+rg.before:'정제된 표현';
+    out+='<mark class="refined-token" style="--i:'+idx+'" title="'+esc(tip)+'">'+esc(rg.after)+'</mark>';
+    cur=rg.end;
+  });
+  if(cur<src.length)out+=esc(src.slice(cur));
+  return out;
+}
+
+function renderPromptChatInner(){
+  const chatHtml=state.promptChat.length
+    ? '<div class="prompt-chat-log" id="prompt-chat-log">'+state.promptChat.map(m=>
+        '<div class="chat-row '+m.role+'"><div class="chat-bubble">'+esc(m.text)+'</div></div>'
+      ).join('')+'</div>'
+    : '';
+  let refinedHtml='';
+  if(state.refiningPrompt){
+    refinedHtml='<div class="refined-card"><div class="refined-head"><span class="refined-label">AI 지시문 정제 중...</span></div><div class="refined-status">현재 파일의 열 구조에 맞춰 실행 가능한 분석 문장으로 변환하고 있습니다.</div></div>';
+  }else if(state.refinedPrompt){
+    const diffs=(state.refinedReplacements||[]).filter(r=>r&&r.before&&r.after);
+    const diffStrip=diffs.length
+      ? '<div class="refined-diffs">'+diffs.map((r,i)=>
+          '<span class="diff-pill" style="--i:'+i+'"><span class="diff-before">'+esc(r.before)+'</span><span class="diff-arrow" aria-hidden="true">→</span><span class="diff-after">'+esc(r.after)+'</span></span>'
+        ).join('')+'</div>'
+      : '';
+    refinedHtml='<div class="refined-card">'+
+      '<div class="refined-head">'+
+        '<span class="refined-label">실제 분석에 적용될 지시문 <span class="refined-mode">'+esc(state.refinedMode||'조건 질의 · Pandas 직접 계산')+'</span></span>'+
+        '<button type="button" class="text-button" data-action="clear-prompt-chat" style="font-size:12px">지시문 초기화</button>'+
+      '</div>'+
+      '<div class="refined-text">'+highlightRefinedPrompt(state.refinedPrompt,diffs)+'</div>'+
+      diffStrip+
+    '</div>';
+  }
+  return chatHtml+refinedHtml;
 }
 
 /* 2. 분석 설정 화면 — FabriX 스타일 타일 선택 + 설정 행 */
@@ -611,14 +695,14 @@ function setupView(){
   const visibleExtras=state.showAllModels?otherModels:(isExtraSelected?[curModel]:[]);
   const hiddenCount=otherModels.length-visibleExtras.length;
   const kind=fileKind(d);
-  const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':''].filter(Boolean).join(' · ');
+  const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':'',d.mergedCount>1?d.mergedCount+'개 파일 병합':''].filter(Boolean).join(' · ');
 
   let tip='';
   if(d.htmlTableExtracted){
     tip='<div class="tip-bar ok"><span>HTML 표 추출 완료 — CSV로 바로 저장하거나 바로 분석할 수 있습니다.</span><button type="button" class="secondary-button" data-action="export-html-csv" style="min-height:32px;padding:5px 12px;font-size:12.5px">CSV 저장</button></div>';
   }else if(backendStatus.online){
     const msg=d.cols?.length
-      ? 'Cloud Run Python ML 연결됨 — 파일 전체 열을 투입해 경량 모델(LightGBM·XGBoost·Random Forest 등)을 실제 학습합니다.'
+      ? 'Cloud Run Python 엔진 연결됨 — 자연어 지시문은 읽기 전용 Pandas로 직접 계산하고, 미입력 시 전체 열 경량 ML을 실행합니다.'
       : 'Cloud Run Python 문서 엔진 연결됨 — HWPX·DOCX·PDF·TXT를 표준 MD·JSON 구조로 변환합니다.';
     tip='<div class="tip-bar ok"><span>'+esc(msg)+'</span></div>';
   }else if(d.parsedInBrowser){
@@ -628,16 +712,6 @@ function setupView(){
     tip='<div class="tip-bar ok"><span>'+esc(msg)+'</span></div>';
   }else if(['hwpx','hwp','docx','doc','pptx','ppt','pdf'].includes(d.ext)){
     tip='<div class="tip-bar warn"><span>'+d.ext.toUpperCase()+' 형식은 브라우저 직접 추출 미지원으로 시연 예시로 표시됩니다. (Cloud Run 또는 CSV·XLSX·HWPX·DOCX·HTML 실제 처리 지원)</span><button type="button" class="text-button" data-action="go" data-id="guide">정리 기준 →</button></div>';
-  }
-
-  let previewBody='';
-  if(d.cols?.length){
-    const pCols=d.cols.slice(0,30);
-    previewBody='<div class="table-wrap"><table><thead><tr>'+pCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
-      d.rows.slice(0,5).map(r=>'<tr>'+pCols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
-    '</tbody></table></div>'+(d.cols.length>30?'<p class="snapshot-meta" style="margin-top:8px">전체 '+d.cols.length+'열 중 앞 30열만 미리보기로 표시했습니다. (분석 시 전체 열 반영)</p>':'')+(isTabularCalculable(d)?'<div style="margin-top:12px"><button type="button" class="secondary-button" data-action="run-csv" style="min-height:34px;font-size:13px">기초 통계 계산</button></div>':'');
-  }else if(d.textPreview){
-    previewBody='<pre class="text-preview">'+esc(d.textPreview)+'</pre>';
   }
 
   const numCols=window.EDEngine?window.EDEngine.getNumericCols(d):[];
@@ -679,18 +753,27 @@ function setupView(){
   const codeBox=backendStatus.online&&backendStatus.accessCodeRequired
     ? '<label class="code-inline">팀 코드<input id="access-code-input" class="code-input" type="password" autocomplete="off" placeholder="프롬프트용 코드" value="'+esc(state.accessCode)+'"></label>'
     : '';
+  const starters=buildDynamicStarters(d);
+  const starterHtml=starters.length
+    ? '<div class="prompt-chips"><span class="prompt-chip-label">예시 질문</span>'+starters.map(s=>'<button type="button" class="prompt-chip" data-action="use-prompt-chip" data-text="'+esc(s)+'">'+esc(s)+'</button>').join('')+'</div>'
+    : '';
   const promptSection=backendStatus.online
     ? '<section class="fabrix-section">'+
-        '<div class="fabrix-sec-head"><h2>분석 지시문 <span style="font-weight:500;color:var(--muted);font-size:13px">(선택 · 입력 시 지시문 의도 우선 실행)</span></h2>'+codeBox+'</div>'+
+        '<div class="fabrix-sec-head"><h2>분석 지시문 <span style="font-weight:500;color:var(--muted);font-size:13px">(선택 · 편하게 입력하면 AI가 분석 문장으로 실시간 정제)</span></h2>'+codeBox+'</div>'+
         '<div class="prompt-box">'+
-          '<textarea id="prompt-input" class="prompt-textarea" placeholder="조건 조회·비교(예: 연도별 평균 대비 30% 이상 낮은 지역 찾기)나 원하는 분석 질문을 자유롭게 입력하십시오. 비워두면 위 분석 항목대로 실행합니다.">'+esc(state.prompt)+'</textarea>'+
+          '<div id="prompt-assistant-stage">'+renderPromptChatInner()+'</div>'+
+          '<div class="prompt-input-row">'+
+            '<textarea id="prompt-input" class="prompt-textarea" rows="2" placeholder="예: 3년씩 묶어서 유독 튀는 나라들 찾아줘 (Enter로 AI 다듬기 · 비워두면 위 분석 항목 실행)">'+esc(state.prompt)+'</textarea>'+
+            '<button type="button" class="secondary-button prompt-send-btn" data-action="refine-prompt">AI 다듬기</button>'+
+          '</div>'+
+          starterHtml+
         '</div>'+
       '</section>'
     : '';
 
   return stepsBar('setup')+
     '<section class="card file-bar"><div class="file-info"><span class="ext-badge">'+esc(d.ext.toUpperCase())+'</span><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>'+esc(d.name||d.file)+'</strong><span class="kind-badge '+kind.cls+'">'+esc(kind.label)+'</span></div><small>'+esc(meta||'준비 완료')+'</small></div></div>'+
-    '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">원본 보기</button><button type="button" class="secondary-button" data-action="go" data-id="home">파일 변경</button></div></section>'+
+    '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">미리보기</button></div></section>'+
     tip+
     '<section class="fabrix-section">'+
       '<div class="fabrix-sec-head"><h2>분석 항목<span class="req-star">*</span></h2></div>'+
@@ -712,8 +795,7 @@ function setupView(){
     '<div class="run-bar">'+
       '<span class="run-summary"><span class="dark-badge">적용</span>'+esc(curModel.name)+' · '+esc(curVersion)+'</span>'+
       '<div class="run-actions"><button type="button" class="secondary-button" data-action="go" data-id="home">이전</button><button type="button" class="primary-button big" data-action="run-demo">결과 보기</button></div>'+
-    '</div>'+
-    (previewBody?'<details class="fold-box"><summary><span>데이터 미리보기</span></summary><div class="fold-body">'+previewBody+'</div></details>':'');
+    '</div>';
 }
 
 /* 경량 순수 SVG 차트 (FabriX Blue 팔레트 · 항목 많거나 라벨 길면 가로 막대 자동 전환) */
@@ -1442,6 +1524,137 @@ async function acceptFile(f){
   toast(d.htmlTableExtracted?'HTML 표를 추출했습니다.':d.parsedInBrowser?ext.toUpperCase()+' 파일을 브라우저에서 추출했습니다.':'파일을 불러왔습니다.');
 }
 
+async function parseTabularForMerge(f){
+  const ext=(f.name.includes('.')?f.name.split('.').pop():'').toLowerCase();
+  if(ext==='csv'){
+    const res=await readSlice(f,6*1024*1024);
+    let raw=res.text.replace(/^\uFEFF/,'');
+    if(res.truncated){const i=raw.lastIndexOf('\n');if(i>0)raw=raw.slice(0,i);}
+    const rows=parseCsv(raw);
+    const cols=rows.shift().map((c,i)=>c||'열 '+(i+1));
+    return {file:f.name,size:f.size,cols,rows};
+  }
+  if(ext==='xlsx'&&window.EDEngine){
+    const buf=await f.arrayBuffer();
+    const parsed=await window.EDEngine.parseXlsx(buf);
+    return {file:f.name,size:f.size,cols:parsed.cols,rows:parsed.rows};
+  }
+  return null;
+}
+
+function mergeTabularDatasets(parsedList){
+  const first=parsedList[0];
+  const baseSet=new Set(first.cols);
+  const allSimilar=parsedList.slice(1).every(p=>{
+    const hit=p.cols.filter(c=>baseSet.has(c)).length;
+    const minNeeded=Math.max(2,Math.ceil(Math.max(first.cols.length,p.cols.length)*0.6));
+    return hit>=minNeeded||(first.cols.length===1&&hit===1);
+  });
+  if(allSimilar){
+    const mergedCols=[...first.cols];
+    for(const p of parsedList.slice(1)){
+      for(const c of p.cols){if(!mergedCols.includes(c))mergedCols.push(c);}
+    }
+    const mergedRows=[];
+    for(const p of parsedList){
+      const idxMap=mergedCols.map(c=>p.cols.indexOf(c));
+      for(const r of p.rows){
+        if(mergedRows.length>=15000)break;
+        mergedRows.push(idxMap.map(idx=>idx>=0?(r[idx]??''):''));
+      }
+    }
+    return {mode:'vertical',cols:mergedCols,rows:mergedRows};
+  }
+  // Try common key horizontal merge (e.g. shared '연도', '지역', '기준년월' column)
+  const commonCols=first.cols.filter(c=>parsedList.slice(1).every(p=>p.cols.includes(c)));
+  if(commonCols.length>=1){
+    const keyCol=commonCols[0];
+    const keyIdx0=first.cols.indexOf(keyCol);
+    const rowMap=new Map();
+    const mergedCols=[...first.cols];
+    for(const r of first.rows){
+      const k=String(r[keyIdx0]??'').trim();
+      if(k&&!rowMap.has(k))rowMap.set(k,[...r]);
+    }
+    for(let fi=1;fi<parsedList.length;fi++){
+      const p=parsedList[fi];
+      const kIdx=p.cols.indexOf(keyCol);
+      const addCols=p.cols.map((c,i)=>({c,i})).filter(x=>x.i!==kIdx);
+      const colStart=mergedCols.length;
+      for(const x of addCols){
+        const name=mergedCols.includes(x.c)?(x.c+'_'+(fi+1)):x.c;
+        mergedCols.push(name);
+      }
+      const pMap=new Map();
+      for(const r of p.rows){
+        const k=String(r[kIdx]??'').trim();
+        if(k&&!pMap.has(k))pMap.set(k,r);
+      }
+      for(const [k,row] of rowMap.entries()){
+        const pr=pMap.get(k);
+        for(let j=0;j<addCols.length;j++){
+          row[colStart+j]=pr?(pr[addCols[j].i]??''):'';
+        }
+      }
+    }
+    return {mode:'key',keyCol,cols:mergedCols,rows:[...rowMap.values()].slice(0,15000)};
+  }
+  return null;
+}
+
+async function acceptFiles(fileList){
+  const files=[...(fileList||[])].filter(Boolean);
+  if(!files.length)return;
+  if(files.length===1){await acceptFile(files[0]);return;}
+  const seq=++readSeq;
+  const parsed=[];
+  let totalBytes=0;
+  for(const f of files.slice(0,10)){
+    totalBytes+=f.size||0;
+    try{
+      const item=await parseTabularForMerge(f);
+      if(seq!==readSeq)return;
+      if(item)parsed.push(item);
+    }catch{}
+  }
+  if(parsed.length<2){
+    toast('다중 선택은 CSV·Excel 표 파일 2개 이상에서 자동 병합됩니다. 첫 번째 파일을 불러옵니다.');
+    await acceptFile(files[0]);
+    return;
+  }
+  const merged=mergeTabularDatasets(parsed);
+  if(!merged){
+    toast('열 구조와 공통 키가 서로 다른 파일은 자동 병합할 수 없어 첫 번째 파일만 불러왔습니다.');
+    await acceptFile(files[0]);
+    return;
+  }
+  const label=parsed[0].file.replace(/\.[^.]+$/,'')+' 외 '+(parsed.length-1)+'건 병합.csv';
+  const csvStr=toCsv(merged.cols,merged.rows);
+  const d={
+    file:label,
+    name:label,
+    ext:'csv',
+    sample:false,
+    rawFile:null,
+    uploadBlob:new Blob([csvStr],{type:'text/csv;charset=utf-8'}),
+    rawText:csvStr.slice(0,120000),
+    size:formatBytes(totalBytes),
+    cols:merged.cols,
+    rows:merged.rows,
+    mergedCount:parsed.length,
+    tasks:['comprehensive','classify','predict','forecast','anomaly','cluster'],
+    textPreview:'',
+    textLength:0,
+    htmlTableExtracted:false,
+    parsedInBrowser:true,
+    docInfo:null
+  };
+  openDataset(d);
+  toast(merged.mode==='key'
+    ? parsed.length+'개 파일을 공통 열('+merged.keyCol+') 기준으로 병합했습니다. ('+merged.rows.length.toLocaleString()+'행 · '+merged.cols.length+'열)'
+    : parsed.length+'개 파일을 세로 병합했습니다. ('+merged.rows.length.toLocaleString()+'행 · '+merged.cols.length+'열)');
+}
+
 let activeModalBlobUrl=null;
 function revokeModalUrl(){
   if(activeModalBlobUrl){URL.revokeObjectURL(activeModalBlobUrl);activeModalBlobUrl=null;}
@@ -1543,6 +1756,11 @@ function openDataset(d,opts={}){
   const numCols=window.EDEngine?window.EDEngine.getNumericCols(d):[];
   state.targetCol=numCols.length?window.EDEngine.pickDefaultTargetCol(d,numCols):null;
   state.prompt='';
+  state.refinedPrompt='';
+  state.refinedMode='';
+  state.refinedReplacements=[];
+  state.promptChat=[];
+  state.refiningPrompt=false;
   state.apiResult=null;
   state.apiDoc=null;
   state.stdTab='md';
@@ -1553,6 +1771,92 @@ function openDataset(d,opts={}){
 
 let timer=null;
 let activeAbort=null;
+let refineTimer=null;
+let refineSeq=0;
+
+function updatePromptStage(){
+  const stage=document.querySelector('#prompt-assistant-stage');
+  if(!stage)return;
+  stage.innerHTML=renderPromptChatInner();
+  const log=document.querySelector('#prompt-chat-log');
+  if(log)log.scrollTop=log.scrollHeight;
+}
+
+async function submitPromptRefine(rawText,isChatTurn=true){
+  const text=(rawText??state.prompt??'').trim();
+  const d=state.dataset;
+  if(!text||!d||!backendStatus.online){
+    if(!text){state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.refiningPrompt=false;updatePromptStage();}
+    return;
+  }
+  if(refineTimer){clearTimeout(refineTimer);refineTimer=null;}
+  const seq=++refineSeq;
+  if(isChatTurn){
+    state.promptChat=[...state.promptChat,{role:'user',text}].slice(-8);
+    state.prompt='';
+    const ta=document.querySelector('#prompt-input');
+    if(ta)ta.value='';
+  }
+  state.refiningPrompt=true;
+  updatePromptStage();
+
+  const sampleRows=(d.rows||[]).slice(0,2).map(r=>{
+    const obj={};
+    (d.cols||[]).slice(0,25).forEach((c,i)=>{obj[c]=r[i]??'';});
+    return obj;
+  });
+  const history=state.promptChat.slice(-6).map(m=>({role:m.role,text:m.text}));
+  if(state.refinedPrompt){
+    history.push({role:'refined_current',text:state.refinedPrompt});
+  }
+  try{
+    const res=await fetch(apiBase+'/api/refine-prompt',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        filename:d.file||d.name||'data.csv',
+        columns:(d.cols||[]).slice(0,250),
+        sample_rows:sampleRows,
+        user_input:text,
+        history
+      })
+    });
+    if(seq!==refineSeq)return;
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const data=await res.json();
+    if(seq!==refineSeq)return;
+    state.refinedPrompt=(data.refined_prompt||text).trim();
+    state.refinedMode=(data.execution_mode||'조건 질의 · Pandas 직접 계산').trim();
+    state.refinedReplacements=Array.isArray(data.replacements)?data.replacements:[];
+    if(isChatTurn&&data.assistant_reply){
+      state.promptChat=[...state.promptChat,{role:'ai',text:data.assistant_reply}].slice(-8);
+    }
+  }catch{
+    if(seq!==refineSeq)return;
+    state.refinedPrompt=text;
+    state.refinedMode='조건 질의 · Pandas 직접 계산';
+    state.refinedReplacements=[];
+  }finally{
+    if(seq===refineSeq){
+      state.refiningPrompt=false;
+      updatePromptStage();
+    }
+  }
+}
+
+function scheduleLiveRefine(){
+  if(refineTimer){clearTimeout(refineTimer);refineTimer=null;}
+  const txt=(state.prompt||'').trim();
+  if(!txt){
+    if(!state.promptChat.length){state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.refiningPrompt=false;updatePromptStage();}
+    return;
+  }
+  if(!backendStatus.online||txt.length<4)return;
+  refineTimer=setTimeout(()=>{
+    refineTimer=null;
+    submitPromptRefine(state.prompt,false);
+  },1100);
+}
 
 function buildUploadBlob(d){
   if(d.uploadBlob)return {blob:d.uploadBlob,filename:d.file||'upload.dat'};
@@ -1595,12 +1899,15 @@ async function runDemo(){
     return;
   }
 
+  const effectivePrompt=(state.refinedPrompt||state.prompt||'').trim();
   const statusText=isDoc
     ? 'Python 문서 구조화 엔진 실행 중'
-    : (state.task==='comprehensive'
-      ? '파일 전체 열 다각도 종합 분석 · Gemini 요약 중'
-      : (state.prompt.trim()?'Gemini 2단계 해석 · Python 경량 ML 학습 중':'Python 경량 ML 모델 비교·학습 중'));
-  content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>'+esc(statusText)+'</h2><p style="font-size:13px;color:var(--muted);margin-top:8px">파일 전체 열을 검증·학습하고 있습니다. 최대 1분까지 소요될 수 있습니다.</p><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
+    : (effectivePrompt
+      ? '지시문 기반 Python 데이터 질의 · 분석 실행 중'
+      : (state.task==='comprehensive'
+        ? '파일 전체 열 다각도 종합 분석 · Gemini 요약 중'
+        : 'Python 경량 ML 모델 비교·학습 중'));
+  content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>'+esc(statusText)+'</h2><p style="font-size:13px;color:var(--muted);margin-top:8px">파일 전체 열을 검증·계산하고 있습니다. 최대 1분까지 소요될 수 있습니다.</p><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
 
   const ctrl=new AbortController();
   activeAbort=ctrl;
@@ -1616,7 +1923,7 @@ async function runDemo(){
         body:JSON.stringify({
           filename:(d.file||'data.csv').replace(/\.[^.]+$/,'')+'.csv',
           csv_text:csvText,
-          prompt:state.prompt||'',
+          prompt:effectivePrompt,
           task:state.task||'comprehensive',
           model:state.model||'auto',
           target_col:targetName,
@@ -1632,7 +1939,7 @@ async function runDemo(){
       }
       const fd=new FormData();
       fd.append('file',upload.blob,upload.filename);
-      fd.append('prompt',state.prompt||'');
+      fd.append('prompt',effectivePrompt);
       fd.append('access_code',state.accessCode||'');
       let endpoint='/api/analyze';
       if(isDoc){
@@ -1710,10 +2017,10 @@ function render(focus=false){
   content.innerHTML=({home:homeView,setup:setupView,results:resultsView,stats:statsView,cases:casesView,guide:guideView,models:modelsView})[p]();
   const z=document.querySelector('#dropzone'),inp=document.querySelector('#local-file');
   if(z&&inp){
-    inp.addEventListener('change',()=>acceptFile(inp.files[0]));
+    inp.addEventListener('change',()=>{const list=[...inp.files];inp.value='';acceptFiles(list);});
     z.addEventListener('dragover',e=>{e.preventDefault();z.classList.add('dragover');});
     z.addEventListener('dragleave',()=>z.classList.remove('dragover'));
-    z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('dragover');acceptFile(e.dataTransfer.files[0]);});
+    z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('dragover');acceptFiles(e.dataTransfer.files);});
   }
   if(focus){window.scrollTo(0,0);content.focus({preventScroll:true});}
 }
@@ -1806,7 +2113,7 @@ document.addEventListener('click',e=>{
   switch(a){
     case 'choose-file':document.querySelector('#local-file')?.click();break;
     case 'sample':{const s=sampleDefs.find(x=>x.id===id);if(s)openDataset({...s});break;}
-    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.apiResult=null;state.apiDoc=null;state.prompt='';state.showAllModels=false;state.targetCol=null;go('home');break;
+    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.apiResult=null;state.apiDoc=null;state.prompt='';state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;state.showAllModels=false;state.targetCol=null;go('home');break;
     case 'go':go(id);break;
     case 'help-go-guide':document.querySelector('#help-dialog')?.close();go('guide');break;
     case 'pick-task':state.task=id;state.model=taskDefs[id].models[0];state.showAllModels=false;state.result=false;state.apiResult=null;state.apiDoc=null;render();break;
@@ -1815,9 +2122,17 @@ document.addEventListener('click',e=>{
     case 'toggle-more-models':state.showAllModels=!state.showAllModels;render();break;
     case 'pick-version':state.modelVersions[state.model]=b.dataset.ver;state.result=false;render();break;
     case 'use-prompt-chip':{
-      state.prompt=b.dataset.text||'';
-      const ta=document.querySelector('#prompt-input');
-      if(ta){ta.value=state.prompt;ta.focus();}
+      const txt=b.dataset.text||'';
+      if(txt)submitPromptRefine(txt,true);
+      break;
+    }
+    case 'refine-prompt':submitPromptRefine(state.prompt,true);break;
+    case 'clear-prompt-chat':{
+      if(refineTimer){clearTimeout(refineTimer);refineTimer=null;}
+      refineSeq++;
+      state.prompt='';state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;
+      const ta=document.querySelector('#prompt-input');if(ta)ta.value='';
+      updatePromptStage();
       break;
     }
     case 'run-demo':runDemo();break;
@@ -1884,7 +2199,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='model-search'){state.query=e.target.value;state.modelFilter='전체';refreshModels();}
-  else if(e.target.id==='prompt-input'){state.prompt=e.target.value;}
+  else if(e.target.id==='prompt-input'){state.prompt=e.target.value;scheduleLiveRefine();}
   else if(e.target.id==='access-code-input'){
     state.accessCode=e.target.value;
     try{sessionStorage.setItem('eda_team_code',state.accessCode);}catch{}
@@ -1906,7 +2221,13 @@ document.querySelectorAll('.nav-link,.brand').forEach(a=>a.addEventListener('cli
   e.preventDefault();go(a.getAttribute('href').slice(1));
 }));
 document.addEventListener('click',e=>{if(!e.target.closest('#sidebar')&&!e.target.closest('#mobile-menu')&&document.querySelector('#sidebar').classList.contains('open'))closeNav();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.querySelector('#sidebar').classList.contains('open'))closeNav();});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&document.querySelector('#sidebar').classList.contains('open'))closeNav();
+  if(e.target&&e.target.id==='prompt-input'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+    e.preventDefault();
+    submitPromptRefine(e.target.value,true);
+  }
+});
 
 render();
 checkBackend();

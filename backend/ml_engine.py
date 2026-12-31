@@ -779,7 +779,7 @@ def run_tabular_analysis(df_raw: pd.DataFrame, plan: AnalysisPlan) -> AnalysisRe
         num_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
         if not num_cols:
             raise ValueError("이상 탐지를 수행할 수치 열이 없습니다.")
-        use_cols = num_cols[:12]
+        use_cols = num_cols[:200]
         X = SimpleImputer(strategy="median").fit_transform(df[use_cols])
         Xs = StandardScaler().fit_transform(X)
         contam = spec.params.contamination or min(0.1, max(0.03, round(5.0 / max(len(df), 50), 3)))
@@ -797,28 +797,36 @@ def run_tabular_analysis(df_raw: pd.DataFrame, plan: AnalysisPlan) -> AnalysisRe
         normal = ~(both | single)
 
         lbl_col = _pick_label_column(df)
-        target = spec.target_column if spec.target_column in use_cols else use_cols[0]
-        unit = _infer_unit(target)
+        col_means = np.nanmean(X, axis=0)
         order = np.argsort(-iso_score)[:8]
         anom_rows = []
         for idx in order:
             status = "고위험 이상 (2개 모델 일치)" if both[idx] else ("주의 이상" if single[idx] else "정상 경계")
+            z_row = Xs[idx]
+            top_c_idx = np.argsort(-np.abs(z_row))[:2]
+            drivers = []
+            for ci in top_c_idx:
+                cname = use_cols[ci]
+                cm = col_means[ci]
+                val = X[idx, ci]
+                pct = ((val - cm) / abs(cm) * 100.0) if abs(cm) > 1e-9 else 0.0
+                drivers.append(f"{cname}({pct:+.0f}%)")
             anom_rows.append([
                 str(df.iloc[idx][lbl_col])[:18],
-                f"{_round_num(float(df.iloc[idx][target])):,}{unit}" if pd.notna(df.iloc[idx][target]) else "-",
+                ", ".join(drivers),
                 round(float(iso_score[idx]), 3),
                 status,
             ])
 
         tbl = ResultTable(
             title=f"다변량 이상 점수 상위 8건 ({len(use_cols)}개 수치 열 동시 분석)",
-            columns=[lbl_col, target, "이상 점수", "판정"],
+            columns=[lbl_col, "주요 변동 항목 (평균 대비)", "이상 점수", "판정"],
             rows=anom_rows,
         )
         return AnalysisResult(
             executed_plan=plan,
             selected_model="Isolation Forest + LOF (교차 검증)",
-            selected_model_reason=f"전체 {len(use_cols)}개 수치 열을 동시에 분석해 두 모델 일치 이상치를 선별했습니다.",
+            selected_model_reason=f"전체 {len(use_cols)}개 수치 열을 동시에 분석해 두 모델 일치 이상치와 주요 변동 항목을 선별했습니다.",
             metrics={
                 "rows_used": len(df),
                 "rows_filtered": filtered_count,

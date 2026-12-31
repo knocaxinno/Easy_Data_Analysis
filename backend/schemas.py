@@ -150,3 +150,17 @@ class KnowledgeDoc(BaseModel):
     qa_pairs: list[QAPair] = Field(default_factory=list)
     standard_md: str
     used_llm: bool = False
+
+
+class PromptReplacement(BaseModel):
+    before: str
+    after: str
+
+
+class PromptRefineResponse(BaseModel):
+    assistant_reply: str
+    refined_prompt: str
+    replacements: list[PromptReplacement] = Field(default_factory=list)
+    execution_mode: str = "조건 질의 · Pandas 직접 계산"
+    used_llm: bool = True
+

@@ -18,6 +18,7 @@ from backend.llm_planner import (
     generate_query_code,
     is_llm_available,
     plan_from_prompt,
+    refine_user_prompt,
     summarize_analysis_result,
 )
 from backend.ml_engine import (
@@ -35,6 +36,7 @@ from backend.schemas import (
     AnalysisSpec,
     ChartPayload,
     KnowledgeDoc,
+    PromptRefineResponse,
     QAPair,
 )
 
@@ -311,6 +313,26 @@ async def api_analyze_json(req: JsonAnalyzeRequest) -> AnalysisResult:
     return _execute_tabular_pipeline(
         fname, raw, req.prompt, req.task, req.model, req.target_col, req.access_code
     )
+
+
+class PromptRefineRequest(BaseModel):
+    filename: str = "data.csv"
+    columns: list[str] = []
+    sample_rows: list[dict[str, Any]] = []
+    user_input: str = ""
+    history: list[dict[str, str]] = []
+
+
+@app.post("/api/refine-prompt", response_model=PromptRefineResponse)
+async def api_refine_prompt(req: PromptRefineRequest) -> PromptRefineResponse:
+    res = refine_user_prompt(
+        filename=req.filename,
+        columns=req.columns,
+        sample_rows=req.sample_rows,
+        user_input=req.user_input,
+        history=req.history,
+    )
+    return PromptRefineResponse(**res)
 
 
 @app.post("/api/document/refine", response_model=KnowledgeDoc)

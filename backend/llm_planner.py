@@ -169,6 +169,34 @@ def _trim_profile_for_llm(profile: dict[str, Any], prompt: str = "") -> dict[str
     }
 
 
+def _should_force_query(prompt: str, current_task: str) -> bool:
+    """Deterministically route natural-language entity/grouping/outlier queries to Pandas query engine."""
+    p = (prompt or "").strip().lower()
+    if not p:
+        return False
+    # Only keep ML tasks when the user explicitly requests ML training / future forecasting / clustering algorithms
+    explicit_ml_terms = (
+        "xgboost", "lightgbm", "random forest", "랜덤포레스트", "ridge", "arima",
+        "isolation forest", "lof", "k-means", "kmeans", "군집화", "클러스터링",
+        "예측 모델", "분류 모델", "교차검증", "모델 비교", "미래 예측", "향후 예측",
+        "내년 예측", "다음 달 예측", "시계열 예측",
+    )
+    if any(t in p for t in explicit_ml_terms):
+        return False
+    # If Gemini picked anomaly/profile/aggregate/predict/classify on a concrete Korean analytical prompt, force query
+    if current_task in ("anomaly", "aggregate", "profile"):
+        return True
+    query_signals = (
+        "단위", "묶어", "집계", "연도별", "년도별", "년별", "월별", "국가", "지역", "나라",
+        "품목", "제품", "항목", "평균", "대비", "이상", "이하", "높은", "낮은", "상위", "하위",
+        "순위", "비중", "비율", "증감", "급증", "급감", "튀는", "특이", "이상치", "차이", "격차",
+        "찾아", "뽑아", "추출", "비교", "목록", "어디", "어느", "몇",
+    )
+    if current_task in ("comprehensive", "predict", "classify", "cluster", "forecast") and any(s in p for s in query_signals):
+        return True
+    return False
+
+
 def plan_from_prompt(prompt: str, profile: dict[str, Any], fallback_plan: AnalysisPlan) -> tuple[AnalysisPlan, bool, str]:
     if not prompt.strip() or not is_llm_available():
         return fallback_plan, False, ""
@@ -178,21 +206,18 @@ def plan_from_prompt(prompt: str, profile: dict[str, Any], fallback_plan: Analys
         "당신은 공공기관 데이터 분석 설계자입니다. "
         "사용자의 한국어 요청과 데이터 스키마(all_column_names 전체 열 목록 + columns 상세 요약)를 보고 반드시 AnalysisPlan JSON 형식만 출력하십시오. "
         "규칙:\n"
-        "1) [엔진 분기 — 매우 중요] 요청 성격을 먼저 구분하십시오:\n"
-        "   - task='query': 조건 조회·비교·추출·순위·비율·증감률·평균 대비 ±N% 기준 검색·특정 항목(지역명/국가명/연도/품목명) 찾기·가로형 교차표(행=연도, 열=지역/국가 등) 조건 계산 요청.\n"
-        "     예: '전체 평균 대비 30% 이상 낮은 지역을 연도별로 찾아줘', '전년 대비 감소폭 상위 5개국', '서울과 부산의 연도별 격차', '최근 3년 연속 증가한 항목'.\n"
-        "     ※ '평균 대비 30% 낮은 지역 찾기' 같은 규칙 기반 비교·추출은 절대 anomaly(이상탐지 모델)로 보내지 말고 반드시 task='query'로 지정하십시오.\n"
-        "   - task='predict'/'classify'/'forecast'/'cluster'/'anomaly': 예측 모델, 분류 모델, 미래 시계열 예측, 군집화, 다변량 ML 이상치 탐지를 명시적으로 요청한 경우.\n"
-        "   - task='comprehensive': 구체적 조건 질의 없이 파일 전체의 패턴·종합 분석을 포괄적으로 요청한 경우.\n"
+        "1) [엔진 분기 — 최우선 원칙] 사용자가 자연어 지시문을 입력했다면 기본값은 반드시 task='query'(Pandas 직접 계산)입니다.\n"
+        "   - task='query': 다음 요청은 예외 없이 모두 task='query'로 지정하십시오:\n"
+        "     · 특정 항목(국가명, 지역명, 품목명, 연도)을 찾아달라는 모든 요청\n"
+        "     · 3년 단위·5년 단위·연도별·월별 묶음 집계, 평균 대비 ±N%, 순위, 상위/하위, 증감률, 급증/급감, 격차 비교\n"
+        "     · '이상치/튀는 국가/특이 지역/변동이 큰 항목'을 찾아달라는 요청 (※ 절대 anomaly로 보내지 마십시오!)\n"
+        "   - task='predict'/'classify'/'forecast'/'cluster'/'anomaly': 사용자가 '미래/내년 예측(ARIMA)', 'XGBoost/LightGBM 모델 비교', 'K-Means 군집화', 'Isolation Forest 모델'처럼 ML 알고리즘/미래 예측을 명시 요청한 경우에만 선택하십시오.\n"
+        "   - task='comprehensive': 구체적 조건 없이 '전체적으로 요약/종합 분석해줘'라고만 한 경우.\n"
         "2) 열 이름은 반드시 제공된 all_column_names 목록에 존재하는 정확한 문자열만 사용하십시오.\n"
-        "3) [적극적 단어·의미 추론] 사용자가 정확한 열 이름 대신 일상어·상위개념·유사어를 쓰더라도 "
-        "(예: '제품군'↔'유종'/'품목'/'구분', '판매수/매출'↔'소비현황'/'수출액'/'판매량', '지역'↔열 이름으로 펼쳐진 서울·부산·경기 등, '기간'↔'연도'/'기준월'), "
-        "all_column_names와 sample_rows를 보고 의미상 가장 가까운 구조·열로 추론해 매핑하십시오.\n"
-        "4) [임의 중단 금지 · 대안 분석 우선] 파일 전체를 확인해도 요청 개념과 정확히 일치하는 열이 없더라도 status='clarify'로 중단하지 말고 "
-        "가장 관련 높은 열·구조(task='query' 또는 task='comprehensive')로 status='ready' 계획을 세우고, inference_note에 추론·대체 근거를 한국어 1문장으로 적으십시오.\n"
-        "5) status='clarify'는 파일이 비어 있거나 분석 가능한 열 자체가 없는 극단적 예외에만 사용하십시오.\n"
-        "6) 사용자가 특정 모델을 지정하지 않으면 analysis.model은 'auto', 전체 열 투입 시 feature_columns는 []로 두십시오.\n"
-        "7) filters의 op가 'in'이면 value에 쉼표 구분 문자열(예: 'A,B')을 넣으십시오."
+        "3) [적극적 단어·의미 추론] 사용자가 일상어·유사어('제품군'↔'유종'/'품목', '판매수/매출'↔'소비현황'/'수출액', '지역/국가'↔열 이름으로 펼쳐진 서울·일본·미국 등)를 쓰면 실제 열·구조로 적극 추론하십시오.\n"
+        "4) [임의 중단 금지] 요청 개념이 파일에 정확히 없어도 status='clarify'로 중단하지 말고 가장 가까운 기준(task='query' 또는 'comprehensive')으로 status='ready' 계획을 세우고, inference_note에 실제 수행할 대체 기준만 사실대로 1문장으로 적으십시오.\n"
+        "5) status='clarify'는 파일이 비어 있거나 분석 가능한 데이터가 전혀 없는 경우에만 사용하십시오.\n"
+        "6) 사용자가 모델을 지정하지 않으면 analysis.model='auto', feature_columns=[]로 두십시오."
     )
     compact = _trim_profile_for_llm(profile, prompt)
     user_payload = {
@@ -213,6 +238,11 @@ def plan_from_prompt(prompt: str, profile: dict[str, Any], fallback_plan: Analys
         )
         _log_usage("plan", True, resp=resp)
         plan = AnalysisPlan.model_validate_json(resp.text)
+
+        # Deterministic guard: prevent entity/grouping/outlier prompts from falling into rigid ML templates
+        if _should_force_query(prompt, plan.analysis.task):
+            plan.analysis.task = "query"
+            plan.status = "ready"
 
         # Fuzzy server-side column verification against actual DataFrame headers
         auto_notes: list[str] = []
@@ -289,24 +319,28 @@ def generate_query_code(
         "엄수 규칙:\n"
         "1) `import` 문, `while` 문, `with` 문, `class` 정의, 밑줄(`_`)로 시작하는 속성/메서드, 파일·네트워크·시스템 입출력(`open`, `read_*`, `to_*`, `eval`, `exec`, `query`)은 절대 사용하지 마십시오.\n"
         "2) 전역에 이미 `pd`, `np`, `math`, `re`가 주입되어 있으므로 바로 사용하십시오.\n"
-        "3) [가로형 교차표(Wide Table) 필수 처리] `all_column_names`와 `sample_rows`를 확인해 행이 연도/기간이고 열이 지역명(서울, 부산, 경기 등)이나 국가명·항목명으로 펼쳐진 가로형 표라면:\n"
-        "   - 연도/기간/구분 열을 기준축으로 삼고, 나머지 수치 열(지역·국가·품목)을 대상으로 계산하십시오.\n"
-        "   - 평균·합계 비교 시 '합계', '총계', '계', '소계', '평균', '전체', '전국' 같은 요약 열은 개별 지역/항목 비교 대상에서 반드시 제외하십시오.\n"
-        "   - 결과 표와 차트 라벨에는 반드시 구체적인 지역명·국가명·항목명과 연도를 그대로 표기하십시오.\n"
-        "4) 문자열 숫자(쉼표 포함)가 섞여 있을 수 있으므로 `pd.to_numeric(s.astype(str).str.replace(',', '', regex=False), errors='coerce')`로 안전하게 변환하십시오.\n"
-        "5) 반환값은 반드시 아래 키를 가진 Python `dict`여야 합니다:\n"
+        "3) [가로형 교차표(Wide Table: 연도×국가, 연도×지역 등) 필수 처리]\n"
+        "   - `all_column_names`와 `sample_rows`를 보고 행이 연도/기간이고 열이 국가명·지역명·품목명인 가로형 표라면:\n"
+        "   - 연도/기간 열에서 4자리 연도(`re.search(r'(19|20)\\d{2}', str(v))`)를 추출하고, 나머지 수치 열(국가·지역·품목) 전체를 분석 대상으로 삼으십시오(앞 12개만 자르지 마십시오!).\n"
+        "   - 평균·이상치 계산 시 '합계', '총계', '계', '소계', '평균', '전체', '전국', '기타' 등 요약 열은 반드시 제외하십시오.\n"
+        "   - 결과 차트 라벨과 표에는 반드시 **구체적인 국가명·지역명·항목명과 기간(연도/3년 구간)**을 직접 표기하십시오. 절대 '정상/주의/고위험 건수' 같은 추상 라벨을 쓰지 마십시오.\n"
+        "4) [대표 실무 패턴 구현 가이드]\n"
+        "   - 패턴 A (N년 단위 집계 + 이상치/급변 국가·지역 찾기): 각 행의 연도를 N년 구간(예: `1992~1994년`, `1995~1997년`...)으로 묶어 국가/지역별 구간 합계(또는 평균)를 구한 뒤, 각 국가/지역의 전체 구간 평균·표준편차 대비 z-score(`|z| >= 1.8`) 또는 직전 구간 대비 증감률(%)이 가장 큰 **구체적 국가명·구간·수치·편차(%)**를 추출하십시오.\n"
+        "     · chart: 상위 10개 특이 국가명(또는 `국가명(구간)`)을 라벨로, 편차(%) 또는 변동폭을 값으로 표시.\n"
+        "     · tables[0]: `['기간(3년 단위)', '국가명', '구간 실적', '해당 국가 평균', '평균 대비(%)', '판정(급증/급감)']` 상위 20~30건.\n"
+        "     · tables[1]: 국가별 이상 발생 횟수 및 최대 편차 요약 상위 15개국.\n"
+        "   - 패턴 B (연도별 전체 평균 대비 ±N% 이상/이하 지역·국가 찾기): 각 연도별로 요약 열 제외 평균을 구해 조건 충족 지역명과 편차(%)를 연도별 표(`['연도', '연도 평균', '해당 수', '해당 지역/국가 (편차%)']`)와 지역별 횟수 차트로 제시하십시오.\n"
+        "   - 패턴 C (상위/하위 순위·비중·증감률 비교): 요청 기준에 따라 정렬된 실제 항목명(국가/지역/품목)과 수치·비중(%)을 표와 차트로 제시하십시오.\n"
+        "5) 문자열 숫자(쉼표 포함)가 있을 수 있으므로 `pd.to_numeric(s.astype(str).str.replace(',', '', regex=False), errors='coerce')`로 안전 변환하고, 0으로 나누기·NaN을 반드시 방지하십시오.\n"
+        "6) 반환값은 반드시 아래 키를 가진 Python `dict`여야 합니다:\n"
         "   {\n"
         "     'title': '질문에 직결되는 한국어 분석 제목',\n"
-        "     'chart': {'type': 'bar' 또는 'line', 'title': '차트 제목', 'labels': [문자열 최대 12개], 'values': [숫자 최대 12개], 'unit': '단위(예: 회, %, 건)'},\n"
+        "     'chart': {'type': 'bar' 또는 'line', 'title': '차트 제목', 'labels': [실제 국가명/지역명/기간 최대 12개], 'values': [숫자 최대 12개], 'unit': '단위(예: %, 회, 건, 천배럴)'},\n"
         "     'extra_charts': [선택, 보조 차트 최대 2개],\n"
-        "     'tables': [{'title': '표 제목', 'columns': ['연도', ...], 'rows': [[값, ...], ...]}],  # 표는 최대 3개, 각 최대 50행\n"
+        "     'tables': [{'title': '표 제목', 'columns': [...], 'rows': [[값, ...], ...]}],  # 최대 3개 표, 각 최대 50행\n"
         "     'metrics': {'핵심지표명': 값},\n"
-        "     'summary': '질문에 대한 직접 답변 2~4문장 (실제 지역명·연도·확정 수치 포함, 칭찬·감탄·추상적 권고 금지)'\n"
+        "     'summary': '질문에 대한 직접 답변 2~4문장 (실제 국가명/지역명·구간·확정 수치 포함, 칭찬·감탄·추상적 권고 금지)'\n"
         "   }\n"
-        "6) 예: '전체 평균 대비 30% 이상 낮은 지역을 연도별로 찾아줘' 요청이라면:\n"
-        "   - 각 연도별로 요약 열을 제외한 지역들의 연도 평균을 구하고, 값이 `평균 * 0.7` 이하인 지역명과 편차(%)를 추출하십시오.\n"
-        "   - tables[0]에 `['연도', '연도 평균', '평균 대비 -30% 이하 지역 (건수)', '해당 지역 목록 (편차%)']`처럼 연도별 전체 목록을 보여주고, 필요 시 tables[1]에 지역별 해당 횟수·평균 편차 요약을 추가하십시오.\n"
-        "   - chart에는 지역별 기준 미달 횟수 상위(또는 평균 편차율)를 실제 지역명 라벨로 표시하십시오.\n"
         "7) 마크다운 설명 없이 오직 실행 가능한 Python 코드만 출력하십시오."
     )
     user_payload: dict[str, Any] = {
@@ -324,7 +358,7 @@ def generate_query_code(
             config=types.GenerateContentConfig(
                 system_instruction=sys_msg,
                 temperature=0.05,
-                max_output_tokens=2200,
+                max_output_tokens=2600,
             ),
         )
         _log_usage("query_codegen", True, resp=resp)
@@ -338,6 +372,96 @@ def generate_query_code(
         return "", False, err_msg
 
 
+def refine_user_prompt(
+    filename: str,
+    columns: list[str],
+    sample_rows: list[dict[str, Any]],
+    user_input: str,
+    history: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Translate casual Korean user text into a precise, data-grounded analysis prompt."""
+    clean_input = (user_input or "").strip()[:500]
+    if not clean_input:
+        return {
+            "assistant_reply": "원하시는 분석 내용을 편하게 입력해 주십시오.",
+            "refined_prompt": "",
+            "replacements": [],
+            "execution_mode": "대기",
+            "used_llm": False,
+        }
+    if not is_llm_available():
+        return {
+            "assistant_reply": "입력하신 내용을 그대로 분석 지시문으로 적용합니다.",
+            "refined_prompt": clean_input,
+            "replacements": [],
+            "execution_mode": "조건 질의 · Pandas 직접 계산",
+            "used_llm": False,
+        }
+
+    from backend.schemas import PromptRefineResponse
+
+    sys_msg = (
+        "당신은 공공기관 데이터 분석 지시문 정제 어시스턴트입니다. "
+        "사용자가 일상어로 대충 적은 분석 요청을 현재 업로드된 파일의 실제 열 이름과 표 구조(가로형 연도×국가/지역 표인지, 세로형 표인지)에 맞춰 "
+        "AI 분석 엔진이 오해 없이 정확히 실행할 수 있는 명확한 한국어 분석 지시문으로 번역·정제하십시오.\n"
+        "규칙:\n"
+        "1) assistant_reply: 사용자가 의도한 바를 파일의 실제 열 구조에 맞춰 어떻게 구체화했는지 정중하고 간결한 한국어 1~2문장으로 답하십시오(칭찬·아첨·감탄 금지).\n"
+        "2) refined_prompt: 실제 분석 엔진에 넘길 구체적 지시문 1~2문장. 반드시 ① 기준 열(연도 등), ② 비교 대상(국가명·지역명·실제 열), ③ 계산 조건(예: 3년 단위 묶음, 평균 대비 -30% 이하, z-score/증감률 상위), ④ 출력 형태(구체적 국가명/지역명과 편차% 표·차트)를 명시하십시오.\n"
+        "3) replacements: 사용자가 쓴 원래 표현(before)이 어떤 정제 표현(after)으로 바뀌었는지 핵심 2~4쌍을 추출하십시오.\n"
+        "   - 예: {\"before\": \"3년씩 묶어서\", \"after\": \"연도 열을 3년 단위 구간으로 집계\"}, {\"before\": \"튀는 나라\", \"after\": \"국가별 평균 대비 편차 상위 국가명\"}\n"
+        "   - 중요: 각 항목의 `after` 문자열은 반드시 `refined_prompt` 안에 **토씨 하나 틀리지 않고 그대로 포함**되어 있어야 화면에서 하이라이트됩니다.\n"
+        "4) execution_mode: 조건 조회·비교·집계·특이 항목 찾기는 '조건 질의 · Pandas 직접 계산', 미래 시계열 예측·ML 모델 비교는 '경량 ML 예측·분류'로 적으십시오.\n"
+        "5) history에 이전 대화와 정제 지시문이 있으면, 새 입력을 후속 수정 요청(예: '상위 5개만', '최근 10년만')으로 반영해 refined_prompt와 replacements를 업데이트하십시오."
+    )
+    payload = {
+        "filename": filename[:120],
+        "total_columns": len(columns),
+        "all_column_names": columns[:250],
+        "sample_rows": [
+            {k: str(v)[:50] for k, v in list(r.items())[:25]}
+            for r in (sample_rows or [])[:2]
+        ],
+        "history": (history or [])[-6:],
+        "user_input": clean_input,
+    }
+    try:
+        resp = _client().models.generate_content(
+            model=LLM_MODEL,
+            contents=json.dumps(payload, ensure_ascii=False),
+            config=types.GenerateContentConfig(
+                system_instruction=sys_msg,
+                response_mime_type="application/json",
+                response_schema=PromptRefineResponse,
+                temperature=0.15,
+                max_output_tokens=700,
+            ),
+        )
+        _log_usage("refine_prompt", True, resp=resp)
+        parsed = PromptRefineResponse.model_validate_json(resp.text)
+        refined = parsed.refined_prompt.strip() or clean_input
+        reps = [
+            {"before": r.before.strip()[:60], "after": r.after.strip()[:80]}
+            for r in (parsed.replacements or [])[:5]
+            if r.before.strip() and r.after.strip() and r.after.strip() in refined
+        ]
+        return {
+            "assistant_reply": parsed.assistant_reply.strip(),
+            "refined_prompt": refined,
+            "replacements": reps,
+            "execution_mode": parsed.execution_mode.strip() or "조건 질의 · Pandas 직접 계산",
+            "used_llm": True,
+        }
+    except Exception as exc:
+        _log_usage("refine_prompt", False, err=f"{type(exc).__name__}: {exc}")
+        return {
+            "assistant_reply": "자동 정제 호출에 실패해 입력하신 문장을 그대로 유지했습니다.",
+            "refined_prompt": clean_input,
+            "replacements": [],
+            "execution_mode": "조건 질의 · Pandas 직접 계산",
+            "used_llm": False,
+        }
+
+
 def summarize_analysis_result(prompt: str, result: AnalysisResult) -> tuple[str, bool]:
     if not is_llm_available():
         return result.report_summary, False
@@ -346,7 +470,6 @@ def summarize_analysis_result(prompt: str, result: AnalysisResult) -> tuple[str,
     is_query = task == "query"
     payload = {
         "user_prompt": prompt[:500] or "(지시문 없음 · 파일 전체 종합 자동 분석)",
-        "inference_note": result.executed_plan.inference_note or "",
         "selected_model": result.selected_model,
         "selected_model_reason": result.selected_model_reason,
         "draft_summary": result.report_summary if is_query else "",
@@ -361,17 +484,16 @@ def summarize_analysis_result(prompt: str, result: AnalysisResult) -> tuple[str,
     }
     sys_msg = (
         "당신은 공공기관 정책 보고서 작성 보조자입니다. "
-        "제공된 Python 분석 확정 수치만 근거로 삼아 보고서에 바로 붙여 넣을 수 있는 "
+        "제공된 chart와 tables에 실제로 출력된 확정 항목과 수치만 근거로 삼아 보고서에 바로 붙여 넣을 수 있는 "
         "정중하고 객관적인 한국어 핵심 요약 3~4문장을 작성하십시오. "
         + (
-            "데이터 조건 질의 결과이므로 사용자 질문에 대한 직접 답변(해당 지역명·항목명·연도·핵심 수치·빈도)을 첫 문장부터 명확히 제시하고, 불필요한 모델 설명이나 추상적 권고 문구를 쓰지 마십시오. "
+            "데이터 조건 질의 결과이므로 사용자 질문에 대한 직접 답변(해당 국가명·지역명·항목명·기간·핵심 수치)을 첫 문장부터 명확히 제시하고, 불필요한 모델 설명이나 추상적 권고 문구를 쓰지 마십시오. "
             if is_query else (
                 "다각도 종합 분석 결과이므로 ① 핵심 영향 요인·그룹 편차, ② 다변량 이상치·군집 패턴, ③ 실무 확인 포인트를 한 번에 종합해 정리하십시오. "
                 if is_comp else ""
             )
         )
-        + "inference_note에 열 추론 또는 대체 기준이 명시된 경우, 해당 기준임을 자연스럽게 반영하되 파일에 없는 열이 있는 것처럼 서술하지 마십시오. "
-        + "제공되지 않은 숫자를 절대 지어내지 말고, 칭찬·감탄·구어체를 쓰지 마십시오."
+        + "chart와 tables에 실제로 나타나지 않은 집계 방식(예: 실행되지 않은 3년 집계)이나 숫자를 절대 지어내지 말고, 칭찬·감탄·구어체를 쓰지 마십시오."
     )
     try:
         resp = _client().models.generate_content(
