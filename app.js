@@ -383,6 +383,7 @@ const publicCases = [
 ];
 
 const taskDefs = {
+  comprehensive:{label:'전체 종합 분석',sub:'전체 열 기반 상관·그룹·이상치·영향 요인 일괄 분석',models:['auto','lightgbm','xgb','rf']},
   classify:{label:'범주 · 등급 분류',sub:'전체 열 기준 유형·상태·등급 자동 분류',models:['auto','lightgbm','xgb','rf']},
   forecast:{label:'시계열 추세 예측',sub:'과거 흐름 기반 다음 기간 수치 전망',models:['auto','arima','chronos']},
   anomaly:{label:'이상치 탐지',sub:'다변량 기준 특이 기록 자동 포착',models:['auto','isolation','kmeans']},
@@ -511,6 +512,7 @@ const getModelVersion = id => {
 const palette = ['#2580f7','#1b3c7c','#5ba4ff','#0ea5e9','#64748b'];
 
 const taskIcons = {
+  comprehensive:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><path d="M11 14h6"/><path d="M14 11v6"/></svg>',
   classify:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h12"/><path d="M4 10h9"/><path d="M4 15h6"/><path d="m14 13 2 2 3-3"/></svg>',
   forecast:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15h14"/><path d="m4 12 4-4 3 3 5-6"/><path d="M13 5h3v3"/></svg>',
   anomaly:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 2.5 16h15L10 3z"/><path d="M10 8v3.5"/><circle cx="10" cy="14" r=".7" fill="currentColor" stroke="none"/></svg>',
@@ -530,11 +532,14 @@ function formatBytes(bytes){
 
 function availableTasks(d){
   if(!d)return [];
-  if(d.sample)return d.tasks;
+  if(d.sample){
+    if(d.cols?.length&&!d.tasks.includes('comprehensive'))return ['comprehensive',...d.tasks];
+    return d.tasks;
+  }
   if(['csv','xlsx','xls'].includes(d.ext)||(d.cols?.length&&['json','jsonl','html','htm'].includes(d.ext))){
     if(d.rows?.length&&!d.rows.some(r=>r.some(v=>csvNumber(v)!==null)))return ['text'];
-    if(d.cols?.some(c=>/날짜|월|일자|date|time/i.test(c)))return ['forecast','anomaly','predict','classify'];
-    return ['classify','predict','anomaly','cluster'];
+    if(d.cols?.some(c=>/날짜|월|일자|date|time/i.test(c)))return ['comprehensive','forecast','predict','anomaly','classify','cluster'];
+    return ['comprehensive','classify','predict','anomaly','cluster'];
   }
   return d.tasks?.length?d.tasks:['text'];
 }
@@ -663,7 +668,7 @@ function setupView(){
       ).join('')
     : '';
   const moreToggleBtn=otherModels.length
-    ? '<button type="button" class="fabrix-toggle-btn" data-action="toggle-more-models" aria-expanded="'+state.showAllModels+'"><span class="mini-pill">'+(state.showAllModels?'접기':'전체')+'</span>'+(state.showAllModels?'추천 모델만 보기 ▴':'다른 모델 더보기 (+'+hiddenCount+') ▾')+'</button>'
+    ? '<button type="button" class="fabrix-toggle-btn" data-action="toggle-more-models" aria-expanded="'+state.showAllModels+'">'+(state.showAllModels?'접기 ▴':'+ 모델 더보기 ('+hiddenCount+')')+'</button>'
     : '';
   const versionPills=curModel.versions.map(v=>
     '<button type="button" class="version-pill" data-action="pick-version" data-ver="'+esc(v)+'" aria-pressed="'+(v===curVersion)+'">'+esc(v)+'</button>'
@@ -695,9 +700,9 @@ function setupView(){
     '</section>'+
     promptSection+
     '<section class="fabrix-section">'+
-      '<div class="fabrix-sec-head"><h2>모델<span class="req-star">*</span></h2>'+moreToggleBtn+'</div>'+
+      '<div class="fabrix-sec-head"><h2>모델<span class="req-star">*</span></h2></div>'+
       '<div class="setting-rows">'+
-        '<div class="setting-row"><span class="setting-label">AI 모델<span class="req-star">*</span></span><div class="setting-control"><span class="dark-badge">추천</span>'+recPills+extraPills+'</div></div>'+
+        '<div class="setting-row"><span class="setting-label">AI 모델<span class="req-star">*</span></span><div class="setting-control"><span class="dark-badge">추천</span>'+recPills+extraPills+moreToggleBtn+'</div></div>'+
         '<div class="setting-row"><span class="setting-label">모델 버전<span class="req-star">*</span></span><div class="setting-control">'+versionPills+'</div></div>'+
         targetRow+
       '</div>'+
@@ -784,7 +789,9 @@ function buildResultData(d){
       modelReason:r.selected_model_reason||'',
       notice:r.metrics?.notice||'',
       clarification:r.status==='clarify'||r.status==='unsupported'?(r.clarification||r.report_summary):'',
+      extraCharts:r.extra_charts||[],
       extraTables:r.tables||[],
+      colsTotal:r.metrics?.cols_total||(d.cols?.length||0),
       isReal:true,
       isCloudMl:true,
       usedLlm:Boolean(r.used_llm),
@@ -840,14 +847,21 @@ function buildResultData(d){
     };
   }
   if(window.EDEngine){
-    if(['classify','forecast','anomaly','predict','cluster'].includes(state.task)&&d.cols?.length&&d.rows?.length){
-      return window.EDEngine.analyzeTabular(d,state.task,m,state.targetCol);
+    if(['comprehensive','classify','forecast','anomaly','predict','cluster'].includes(state.task)&&d.cols?.length&&d.rows?.length){
+      return window.EDEngine.analyzeTabular(d,state.task==='comprehensive'?'predict':state.task,m,state.targetCol);
     }
     if(state.task==='text'&&(d.rawText||d.textPreview||d.docInfo)){
       return window.EDEngine.analyzeDocument(d,m);
     }
   }
   const map={
+    comprehensive:{
+      title:'전체 데이터 종합 분석',
+      labels:['핵심 영향 요인','그룹 편차','이상치 탐지'],values:[45,35,20],unit:'%',
+      kpi1:['전체 분석',(d.rows?.length||40)+'행',d.file||d.name],
+      kpi2:['종합 분석','전체 열 반영','다각도 검토 완료'],
+      oneLine:'전체 열을 기준으로 핵심 요인·그룹 편차·이상치를 종합 분석했습니다.'
+    },
     forecast:{
       title:'향후 3개월 예상 출하량',
       labels:['현재','다음 달','2개월 후','3개월 후'],values:[10200,10800,11400,9800],unit:'배럴',
@@ -956,7 +970,8 @@ function resultsView(){
     : '<button type="button" class="secondary-button" data-action="go" data-id="setup">분석 설정 변경</button>';
 
   const badges=(rep.isCloudMl?'<span class="tag real">Python ML 실제 학습</span>':rep.isReal?'<span class="tag real">브라우저 실제 계산</span>':'')+
-    (rep.usedLlm?'<span class="tag gov">Gemini 2단계 요약</span>':'')+
+    (rep.isCloudMl&&rep.colsTotal>1?'<span class="tag public">전체 '+rep.colsTotal+'개 열 반영</span>':'')+
+    (rep.usedLlm?'<span class="tag gov">Gemini 종합 요약</span>':'')+
     (state.caseRef?'<span class="tag '+state.caseRef.badge+'">'+esc(state.caseRef.org)+'</span>':'')+
     '<span class="tag ai">'+esc(rep.selectedModelName||rep.m.name)+(rep.isCloudMl?'':' · '+esc(selVer))+'</span>';
 
@@ -986,6 +1001,15 @@ function resultsView(){
       '<button type="button" class="secondary-button" data-action="export-csv" title="데이터 레이크·엑셀용 CSV 추출">CSV</button>'+
       '<button type="button" class="secondary-button" data-action="export-json" title="데이터 레이크 적재용 JSON 추출">JSON</button>'+
     '</div></section>';
+
+  const extraChartsHtml=(rep.extraCharts?.length)
+    ? '<div class="multi-chart-grid">'+rep.extraCharts.map(ch=>{
+        const subSvg=ch.type==='line'
+          ? svgLineChart(ch.labels||[],ch.values||[],ch.unit||'',ch.forecast_from_idx)
+          : svgBarChart(ch.labels||[],ch.values||[],ch.unit||'');
+        return '<section class="card sub-chart-card"><h3>'+esc(ch.title||'보조 분석 차트')+'</h3><div class="output-visual">'+subSvg+'</div></section>';
+      }).join('')+'</div>'
+    : '';
 
   const extraTablesHtml=(rep.extraTables?.length)
     ? rep.extraTables.map(t=>
@@ -1027,6 +1051,7 @@ function resultsView(){
     '<div class="result-head"><div class="result-head-title"><h1>'+esc(rep.title)+'</h1>'+badges+'</div>'+topAction+'</div>'+
     noticeBar+
     '<div class="io-result-grid">'+inputPaneHtml(d)+'<div class="io-result-arrow" aria-hidden="true">→</div>'+outputPane+'</div>'+
+    extraChartsHtml+
     extraTablesHtml+
     stdSection+
     '<details class="fold-box"><summary><span>모델 · 학습 정보 보기</span></summary><div class="fold-body"><div class="detail-grid">'+
@@ -1489,7 +1514,7 @@ async function runDemo(){
   state.apiResult=null;
   state.apiDoc=null;
 
-  const isTabular=['classify','forecast','anomaly','predict','cluster'].includes(state.task);
+  const isTabular=['comprehensive','classify','forecast','anomaly','predict','cluster'].includes(state.task);
   const isDoc=state.task==='text';
   const canCallCloud=backendStatus.online&&!state.caseRef&&(isTabular||isDoc);
 
@@ -1501,7 +1526,9 @@ async function runDemo(){
 
   const statusText=isDoc
     ? 'Python 문서 구조화 엔진 실행 중'
-    : (state.prompt.trim()?'Gemini 2단계 해석 · Python 경량 ML 학습 중':'Python 경량 ML 모델 비교·학습 중');
+    : (state.task==='comprehensive'
+      ? '파일 전체 열 다각도 종합 분석 · Gemini 요약 중'
+      : (state.prompt.trim()?'Gemini 2단계 해석 · Python 경량 ML 학습 중':'Python 경량 ML 모델 비교·학습 중'));
   content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>'+esc(statusText)+'</h2><p style="font-size:13px;color:var(--muted);margin-top:8px">파일 전체 열을 검증·학습하고 있습니다. 최대 1분까지 소요될 수 있습니다.</p><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
 
   const ctrl=new AbortController();
@@ -1510,7 +1537,7 @@ async function runDemo(){
   try{
     let res;
     if(isTabular&&d.cols?.length&&d.rows?.length){
-      const targetName=(Number.isInteger(state.targetCol)&&d.cols?.[state.targetCol])?d.cols[state.targetCol]:'';
+      const targetName=(state.task!=='comprehensive'&&Number.isInteger(state.targetCol)&&d.cols?.[state.targetCol])?d.cols[state.targetCol]:'';
       const csvText=toCsv(d.cols,d.rows.slice(0,15000)).replace(/^\uFEFF/,'');
       res=await fetchWithRetry(apiBase+'/api/analyze-json',{
         method:'POST',
@@ -1519,7 +1546,7 @@ async function runDemo(){
           filename:(d.file||'data.csv').replace(/\.[^.]+$/,'')+'.csv',
           csv_text:csvText,
           prompt:state.prompt||'',
-          task:state.task||'predict',
+          task:state.task||'comprehensive',
           model:state.model||'auto',
           target_col:targetName,
           access_code:state.accessCode||''
@@ -1541,9 +1568,9 @@ async function runDemo(){
         endpoint='/api/document/refine';
         fd.append('department','미지정');
       }else{
-        fd.append('task',state.task||'predict');
+        fd.append('task',state.task||'comprehensive');
         fd.append('model',state.model||'auto');
-        const targetName=(Number.isInteger(state.targetCol)&&d.cols?.[state.targetCol])?d.cols[state.targetCol]:'';
+        const targetName=(state.task!=='comprehensive'&&Number.isInteger(state.targetCol)&&d.cols?.[state.targetCol])?d.cols[state.targetCol]:'';
         fd.append('target_col',targetName);
       }
       res=await fetchWithRetry(apiBase+endpoint,{method:'POST',body:fd,signal:ctrl.signal});

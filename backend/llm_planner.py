@@ -112,7 +112,8 @@ def plan_from_prompt(prompt: str, profile: dict[str, Any], fallback_plan: Analys
         "2) 사용자가 특정 모델을 지정하지 않으면 analysis.model은 반드시 'auto'로 두십시오. "
         "3) 존재하지 않는 열을 요구하거나 분석이 불가능하면 status를 'clarify'로 두고 clarification에 한국어 1줄 질문을 적으십시오. "
         "4) 전체 열을 투입할 때는 feature_columns를 빈 배열 []로 두십시오. "
-        "5) filters의 op가 'in'이면 value에 쉼표로 구분한 문자열(예: 'A,B')을 넣으십시오."
+        "5) filters의 op가 'in'이면 value에 쉼표로 구분한 문자열(예: 'A,B')을 넣으십시오. "
+        "6) 사용자가 특정 열 1개만 지정하지 않고 파일 전체의 패턴·종합 분석·분류·특이사항을 포괄적으로 물으면 analysis.task를 'comprehensive'로 두십시오."
     )
     compact = _trim_profile_for_llm(profile)
     user_payload = {
@@ -154,20 +155,29 @@ def plan_from_prompt(prompt: str, profile: dict[str, Any], fallback_plan: Analys
 def summarize_analysis_result(prompt: str, result: AnalysisResult) -> tuple[str, bool]:
     if not is_llm_available():
         return result.report_summary, False
+    is_comp = result.executed_plan.analysis.task == "comprehensive"
     payload = {
-        "user_prompt": prompt[:500] or "(지시문 없음 · 기본 자동 분석)",
+        "user_prompt": prompt[:500] or "(지시문 없음 · 파일 전체 종합 자동 분석)",
         "selected_model": result.selected_model,
         "selected_model_reason": result.selected_model_reason,
         "metrics": result.metrics,
         "model_comparison": [m.model_dump() for m in result.model_comparison],
         "chart": result.chart.model_dump(),
-        "tables": [t.model_dump() for t in result.tables[:2]],
+        "extra_charts": [c.model_dump() for c in result.extra_charts[:3]],
+        "tables": [
+            {"title": t.title, "columns": t.columns, "rows": t.rows[:8]}
+            for t in result.tables[: (5 if is_comp else 2)]
+        ],
     }
     sys_msg = (
         "당신은 공공기관 정책 보고서 작성 보조자입니다. "
         "제공된 Python 분석 확정 수치만 근거로 삼아 보고서에 바로 붙여 넣을 수 있는 "
-        "정중하고 객관적인 한국어 핵심 요약 3문장을 작성하십시오. "
-        "제공되지 않은 숫자를 절대 지어내지 말고, 칭찬·감탄·구어체를 쓰지 마십시오."
+        "정중하고 객관적인 한국어 핵심 요약 3~4문장을 작성하십시오. "
+        + (
+            "다각도 종합 분석 결과이므로 ① 핵심 영향 요인·그룹 편차, ② 다변량 이상치·군집 패턴, ③ 실무 확인 포인트를 한 번에 종합해 정리하십시오. "
+            if is_comp else ""
+        )
+        + "제공되지 않은 숫자를 절대 지어내지 말고, 칭찬·감탄·구어체를 쓰지 마십시오."
     )
     try:
         resp = _client().models.generate_content(
@@ -176,7 +186,7 @@ def summarize_analysis_result(prompt: str, result: AnalysisResult) -> tuple[str,
             config=types.GenerateContentConfig(
                 system_instruction=sys_msg,
                 temperature=0.2,
-                max_output_tokens=360,
+                max_output_tokens=500 if is_comp else 360,
             ),
         )
         _log_usage("summarize", True, resp=resp)

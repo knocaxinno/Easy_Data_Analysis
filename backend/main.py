@@ -64,11 +64,11 @@ MODEL_ALIAS_MAP = {
     "kmeans": "kmeans",
 }
 
-VALID_TASKS = {"profile", "aggregate", "predict", "classify", "forecast", "anomaly", "cluster"}
+VALID_TASKS = {"comprehensive", "profile", "aggregate", "predict", "classify", "forecast", "anomaly", "cluster"}
 
 app = FastAPI(
     title="Easy Data Analysis API",
-    version="1.1.0",
+    version="1.2.0",
     docs_url="/api/docs",
     redoc_url=None,
 )
@@ -91,7 +91,7 @@ class JsonAnalyzeRequest(BaseModel):
     filename: str = "data.csv"
     csv_text: str
     prompt: str = ""
-    task: str = "predict"
+    task: str = "comprehensive"
     model: str = "auto"
     target_col: str = ""
     access_code: str = ""
@@ -127,7 +127,7 @@ def _execute_tabular_pipeline(
         raise HTTPException(status_code=400, detail=f"표 데이터 로딩 실패: {exc}") from exc
 
     profile = profile_dataframe(df)
-    norm_task = task if task in VALID_TASKS else "predict"
+    norm_task = task if task in VALID_TASKS else "comprehensive"
     norm_model = MODEL_ALIAS_MAP.get((model or "auto").lower(), "auto")
     clean_target = target_col.strip() if target_col and target_col.strip() in df.columns else None
 
@@ -145,11 +145,13 @@ def _execute_tabular_pipeline(
     plan = fallback_plan
     used_llm = False
     access_notice = ""
+    llm_access_ok = False
 
     if prompt.strip():
         if is_llm_available():
             allowed, msg = check_access_allowed(access_code)
             if allowed:
+                llm_access_ok = True
                 plan, planned_by_llm, llm_err = plan_from_prompt(prompt, profile, fallback_plan)
                 used_llm = used_llm or planned_by_llm
                 if llm_err:
@@ -180,10 +182,26 @@ def _execute_tabular_pipeline(
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"모델 학습 중 오류가 발생했습니다: {exc}") from exc
 
-    if prompt.strip() and used_llm and result.status == "ok" and plan.output.include_report_summary:
-        summary_text, summarized = summarize_analysis_result(prompt, result)
-        if summarized:
-            result.report_summary = summary_text
+    should_summarize = (
+        result.status == "ok"
+        and plan.output.include_report_summary
+        and is_llm_available()
+        and (
+            (bool(prompt.strip()) and used_llm)
+            or (plan.analysis.task == "comprehensive")
+        )
+    )
+    if should_summarize:
+        if not llm_access_ok:
+            allowed, msg = check_access_allowed(access_code)
+            llm_access_ok = allowed
+            if not allowed and not access_notice:
+                access_notice = msg
+        if llm_access_ok:
+            summary_text, summarized = summarize_analysis_result(prompt, result)
+            if summarized:
+                result.report_summary = summary_text
+                used_llm = True
 
     result.used_llm = used_llm
     if access_notice:

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 FilterOp = Literal["==", "!=", ">", ">=", "<", "<=", "in", "contains"]
 TaskType = Literal[
-    "profile", "aggregate", "predict", "classify",
+    "comprehensive", "profile", "aggregate", "predict", "classify",
     "forecast", "anomaly", "cluster", "doc_structure",
 ]
 ModelChoice = Literal[
@@ -36,7 +36,7 @@ class AnalysisParams(BaseModel):
 
 
 class AnalysisSpec(BaseModel):
-    task: TaskType = "predict"
+    task: TaskType = "comprehensive"
     target_column: Optional[str] = None
     feature_columns: list[str] = Field(default_factory=list)
     group_by: list[str] = Field(default_factory=list)
@@ -95,6 +95,7 @@ class AnalysisResult(BaseModel):
     metrics: dict[str, Any]
     model_comparison: list[ModelScore] = Field(default_factory=list)
     chart: ChartPayload
+    extra_charts: list[ChartPayload] = Field(default_factory=list)
     tables: list[ResultTable] = Field(default_factory=list)
     report_summary: str
     used_llm: bool = False

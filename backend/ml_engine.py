@@ -417,6 +417,133 @@ def run_tabular_analysis(df_raw: pd.DataFrame, plan: AnalysisPlan) -> AnalysisRe
     if not plan.preprocessing.date_column or plan.preprocessing.date_column not in df.columns:
         plan.preprocessing.date_column = _pick_date_column(df)
 
+    # 0. COMPREHENSIVE (파일 전체 열 다각도 종합 분석 — 상관·그룹·다변량 이상치·모델/군집 동시 실행)
+    if task == "comprehensive":
+        def _sub_plan(sub_task: str, target: str | None = None, model_choice: str = "auto") -> AnalysisPlan:
+            return AnalysisPlan(
+                data_type="tabular",
+                status="ready",
+                preprocessing=plan.preprocessing.model_copy(update={"filters": []}),
+                analysis=plan.analysis.model_copy(update={
+                    "task": sub_task,
+                    "target_column": target,
+                    "feature_columns": [],
+                    "model": model_choice,
+                }),
+            )
+
+        prof = profile_dataframe(df)
+        num_cols = prof["numeric_columns"]
+        cat_cols = prof["categorical_columns"]
+        views_ran: list[str] = []
+        used_models: list[str] = []
+        charts: list[ChartPayload] = []
+        tables: list[ResultTable] = []
+        model_comp: list[ModelScore] = []
+        summary_bits: list[str] = []
+        metrics_out: dict[str, Any] = {
+            "rows_used": len(df),
+            "rows_filtered": filtered_count,
+            "cols_total": len(df.columns),
+            "num_cols": len(num_cols),
+            "cat_cols": len(cat_cols),
+        }
+
+        # View A: Supervised feature importance / model comparison (all columns -> primary target)
+        sup_target = spec.target_column if (spec.target_column in df.columns) else _pick_default_target(df, "predict")
+        if sup_target and len(df) >= 8 and len(df.columns) >= 2:
+            sup_task = "classify" if (not pd.api.types.is_numeric_dtype(df[sup_target])) else "predict"
+            try:
+                sup_res = run_tabular_analysis(df, _sub_plan(sup_task, target=sup_target, model_choice=spec.model))
+                if sup_res.status == "ok":
+                    views_ran.append("영향 요인·모델 비교")
+                    used_models.append(sup_res.selected_model)
+                    charts.append(sup_res.chart)
+                    model_comp = sup_res.model_comparison
+                    tables.extend(sup_res.tables[:2])
+                    summary_bits.append(sup_res.report_summary)
+                    for k in ("r2", "mae", "accuracy_pct", "features_used"):
+                        if k in sup_res.metrics:
+                            metrics_out[k] = sup_res.metrics[k]
+            except Exception:
+                pass
+
+        # View B: Categorical group comparison (if meaningful categorical + numeric exist)
+        group_cands = [
+            c for c in cat_cols
+            if 2 <= df[c].dropna().nunique() <= 20
+            and not re.search(r"일자|날짜|기준일|기준월|date|time|id|번호|코드", c, re.I)
+        ]
+        if group_cands and num_cols:
+            g_target = sup_target if (sup_target in num_cols) else num_cols[-1]
+            try:
+                agg_plan = _sub_plan("aggregate", target=g_target)
+                agg_plan.analysis.group_by = [group_cands[0]]
+                agg_res = run_tabular_analysis(df, agg_plan)
+                if agg_res.status == "ok" and agg_res.selected_model.startswith("Group"):
+                    views_ran.append("그룹별 편차")
+                    used_models.append("GroupBy")
+                    charts.append(agg_res.chart)
+                    tables.extend(agg_res.tables[:1])
+                    summary_bits.append(agg_res.report_summary)
+            except Exception:
+                pass
+
+        # View C: Multivariate anomaly detection across all numeric columns
+        if num_cols and len(df) >= 8:
+            try:
+                anom_res = run_tabular_analysis(df, _sub_plan("anomaly", target=num_cols[-1]))
+                if anom_res.status == "ok":
+                    views_ran.append("다변량 이상치")
+                    used_models.append("Isolation Forest + LOF")
+                    charts.append(anom_res.chart)
+                    tables.extend(anom_res.tables[:1])
+                    summary_bits.append(anom_res.report_summary)
+                    metrics_out["high_risk_anomalies"] = anom_res.metrics.get("high_risk_anomalies", 0)
+            except Exception:
+                pass
+
+        # View D: Multivariate clustering across all numeric columns
+        if len(num_cols) >= 2 and len(df) >= 10:
+            try:
+                clus_res = run_tabular_analysis(df, _sub_plan("cluster", target=num_cols[-1]))
+                if clus_res.status == "ok":
+                    views_ran.append("다변량 군집")
+                    used_models.append(clus_res.selected_model)
+                    charts.append(clus_res.chart)
+                    tables.extend(clus_res.tables[:1])
+                    summary_bits.append(clus_res.report_summary)
+                    metrics_out["best_k"] = clus_res.metrics.get("best_k")
+            except Exception:
+                pass
+
+        # View E: Always include whole-file correlation & column quality summary
+        prof_res = run_tabular_analysis(df, _sub_plan("profile"))
+        views_ran.append("전체 열 품질·상관")
+        if not charts:
+            charts.append(prof_res.chart)
+        elif prof["top_correlations"]:
+            charts.append(prof_res.chart)
+        tables.extend(prof_res.tables)
+
+        primary_chart = charts[0]
+        extra_charts = charts[1:4]
+        metrics_out["views_executed"] = len(views_ran)
+        model_label = "종합 분석 (" + " · ".join(used_models[:3]) + ")" if used_models else "전체 파일 종합 분석"
+        reason = f"전체 {len(df.columns)}개 열({len(df):,}행)을 투입해 {', '.join(views_ran)} 관점으로 동시 검증했습니다."
+        fallback_summary = " ".join(summary_bits[:3]) if summary_bits else prof_res.report_summary
+        return AnalysisResult(
+            executed_plan=plan,
+            selected_model=model_label,
+            selected_model_reason=reason,
+            metrics=metrics_out,
+            model_comparison=model_comp,
+            chart=primary_chart,
+            extra_charts=extra_charts,
+            tables=tables[:6],
+            report_summary=fallback_summary,
+        )
+
     # 1. PROFILE (전체 파일 자동 요약)
     if task == "profile":
         prof = profile_dataframe(df)
