@@ -1,87 +1,87 @@
 'use strict';
 const content = document.querySelector('#content');
 const pages = {
-  home:'파일로 해보기',
-  setup:'질문 고르기',
+  home:'파일 분석',
+  setup:'분석 설정',
   results:'분석 결과',
   stats:'기초 통계',
   cases:'범정부 사례',
-  guide:'파일 준비 팁',
-  models:'AI 모델 보기'
+  guide:'파일 준비 기준',
+  models:'AI 모델 목록'
 };
 
 const modelList = [
   {
     id:'xgb',name:'XGBoost',group:'예측·분류',type:'예측·분류',
-    easy:'조건이 여러 개 얽힌 표 데이터에서 예측·분류를 가장 잘해요.',
-    learning:'오차를 줄여가며 여러 결정트리를 차례로 합치는 지도학습',
-    version:'경량 최적화(hist 트리) 기준 · 현업 검증 버전 반영 예정'
+    easy:'복합 조건이 있는 표 데이터의 예측·분류에 적합합니다.',
+    learning:'오차를 줄여가며 여러 결정트리를 순차 결합하는 지도학습',
+    versions:['v2.1 (경량 hist · 추천)','v2.0 (안정)','v1.7 (레거시 호환)','v3.0 (최신)']
   },
   {
     id:'rf',name:'Random Forest',group:'예측·분류',type:'예측·분류',
-    easy:'여러 기준을 골고루 반영해 안정적인 결과를 내줘요.',
-    learning:'여러 결정트리를 동시에 학습해 다수결·평균으로 판단',
-    version:'병렬 경량 구성 · 시각화 연계 안정성 우수'
+    easy:'여러 변수를 고르게 반영해 안정적인 분류·예측 결과를 산출합니다.',
+    learning:'다수의 결정트리를 병렬 학습해 다수결·평균으로 판단',
+    versions:['scikit-learn 1.5 (추천)','scikit-learn 1.4 (안정)','scikit-learn 1.3 (호환)']
   },
   {
     id:'linear',name:'Linear Regression',group:'예측·분류',type:'수치 예측',
-    easy:'어떤 값이 결과에 얼마나 영향을 주는지 쉽게 설명해 줘요.',
-    learning:'입력 값과 결과 값의 비례 관계를 직선 식으로 추정',
-    version:'초경량 통계 기준 · 보고서 설명력 최우선'
+    easy:'입력 변수가 결과 수치에 미치는 영향도를 직관적으로 설명합니다.',
+    learning:'입력 값과 결과 값의 선형 관계를 수식으로 추정',
+    versions:['scikit-learn 1.5 (추천)','statsmodels 0.14 (통계 보고용)']
   },
   {
-    id:'isolation',name:'Isolation Forest',group:'이상·그룹',type:'이상 찾기',
-    easy:'정답 표시가 없어도 평소와 다른 특이 기록을 찾아내요.',
-    learning:'정상 데이터와 동떨어진 기록을 빠르게 골라내는 비지도학습',
-    version:'라벨 없는 센서·운전 CSV에 바로 적용 가능'
+    id:'isolation',name:'Isolation Forest',group:'이상·그룹',type:'이상 탐지',
+    easy:'정답 라벨 없이 평소와 다른 특이 기록을 분리해 검출합니다.',
+    learning:'정상 분포에서 벗어난 관측치를 빠르게 격리하는 비지도학습',
+    versions:['scikit-learn 1.5 (추천)','scikit-learn 1.4 (안정)']
   },
   {
-    id:'kmeans',name:'K-Means',group:'이상·그룹',type:'그룹 나누기',
-    easy:'성격이 비슷한 설비나 항목끼리 자동으로 묶어줘요.',
-    learning:'수치 거리가 가까운 데이터끼리 K개 그룹으로 묶는 비지도학습',
-    version:'경량 표준 스케일링 기준'
+    id:'kmeans',name:'K-Means',group:'이상·그룹',type:'그룹 분류',
+    easy:'유사한 특성을 가진 설비나 항목을 지정된 수의 그룹으로 묶습니다.',
+    learning:'수치 거리가 가까운 데이터끼리 K개 군집으로 분할하는 비지도학습',
+    versions:['scikit-learn 1.5 · k-means++ (추천)','MiniBatch K-Means (대용량 경량)']
   },
   {
     id:'chronos',name:'Chronos',group:'추세',type:'추세 예측',
-    easy:'이미 학습된 AI가 과거 흐름을 보고 다음 값을 빠르게 예측해요.',
-    learning:'대규모 시계열을 미리 학습한 사전학습 모델 추론',
-    version:'Chronos-Tiny/Mini 경량 추론 후보'
+    easy:'사전학습된 시계열 모델로 과거 흐름 기반 향후 수치를 예측합니다.',
+    learning:'대규모 시계열 데이터로 사전학습된 파운데이션 모델 추론',
+    versions:['Chronos-Bolt Tiny (경량 · 추천)','Chronos-Bolt Mini','Chronos-T5 Small']
   },
   {
     id:'arima',name:'ARIMA',group:'추세',type:'추세 예측',
-    easy:'월별·일별 숫자의 과거 추세를 바탕으로 다음 달을 예측해요.',
-    learning:'과거 값의 반복 패턴과 증감 추세를 계산하는 통계 모델',
-    version:'단일 지표 초경량 기준 (24~60개월 이력 적합)'
+    easy:'월별·일별 과거 추세와 계절성을 바탕으로 다음 구간을 예측합니다.',
+    learning:'과거 시계열의 자기상관과 차분 추세를 계산하는 통계 모델',
+    versions:['statsmodels 0.14 (추천)','pmdarima Auto-ARIMA']
   },
   {
     id:'bert',name:'문서 분류 AI (BERT)',group:'문서',type:'문서 분류',
-    easy:'민원·보고서를 주제별로 자동 분류하고 검색할 수 있게 정리해요.',
-    learning:'문장의 문맥을 이해하는 사전학습 언어모델 (Mini-RAG 활용)',
-    version:'한국어 경량 모델 기준 · 표준 MD/JSON 입력 권장'
+    easy:'민원·보고서를 주제별로 자동 분류하고 검색용으로 구조화합니다.',
+    learning:'문장 문맥을 양방향으로 이해하는 사전학습 언어모델',
+    versions:['KoELECTRA-Small v3 (경량 · 추천)','KLUE-BERT Base','KLUE-RoBERTa Base']
   },
   {
     id:'bart',name:'문서 요약 AI (BART)',group:'문서',type:'문서 요약',
-    easy:'긴 보고서나 회의록에서 핵심 결정과 일정만 짧게 뽑아줘요.',
-    learning:'긴 글을 압축해 핵심 문장을 만드는 사전학습 요약 모델',
-    version:'한국어 요약 모델 · NotebookLM/Mini-RAG 연계'
+    easy:'긴 보고서와 회의록에서 핵심 결정 사항과 일정을 요약합니다.',
+    learning:'원문을 인코딩해 핵심 문장을 생성하는 사전학습 요약 모델',
+    versions:['KoBART v2 (경량 · 추천)','KoBART-Summary v1']
   },
   {
     id:'yolo',name:'객체 탐지 AI (YOLO)',group:'사진·음성',type:'사진 분석',
-    easy:'현장 사진에서 결함이나 안전장비 위치와 개수를 찾아줘요.',
-    learning:'사진 속 물체의 위치와 종류를 한 번에 찾는 비전 AI',
-    version:'경량 나노(Nano) 모델 기준'
+    easy:'현장 사진에서 결함이나 안전장비의 위치와 수량을 검출합니다.',
+    learning:'이미지 내 객체의 위치와 클래스를 단일 단계로 탐지하는 비전 모델',
+    versions:['YOLO11n (경량 · 추천)','YOLOv8n (안정)','YOLOv8s (고정밀)']
   },
   {
     id:'vit',name:'사진 분류 AI (ViT)',group:'사진·음성',type:'사진 분석',
-    easy:'현장 사진이 정상인지 확인이 필요한지 한눈에 구분해요.',
-    learning:'사진 전체의 특징을 비교해 상태를 분류하는 비전 AI',
-    version:'경량 사전학습 모델 기준'
+    easy:'현장 사진의 정상·점검 필요 상태를 이미지 단위로 분류합니다.',
+    learning:'이미지 패치 전체의 특징을 비교해 상태를 분류하는 비전 트랜스포머',
+    versions:['ViT-Tiny (경량 · 추천)','ViT-Base Patch16','ConvNeXt-Tiny']
   },
   {
-    id:'whisper',name:'음성 받아쓰기 AI (Whisper)',group:'사진·음성',type:'음성 변환',
-    easy:'회의나 인터뷰 녹음 파일을 시간대별 회의록 글로 바꿔줘요.',
-    learning:'음성을 텍스트로 변환하는 사전학습 음성인식 모델',
-    version:'경량 기준 · 변환 후 표준 MD로 저장해 요약 연계'
+    id:'whisper',name:'음성 변환 AI (Whisper)',group:'사진·음성',type:'음성 변환',
+    easy:'회의 및 인터뷰 녹음 파일을 시간대별 텍스트 회의록으로 변환합니다.',
+    learning:'음성 신호를 다국어 텍스트로 전사하는 사전학습 음성인식 모델',
+    versions:['Whisper-Small (경량 · 추천)','Whisper-Medium','Whisper-Large-v3-Turbo']
   }
 ];
 
@@ -371,14 +371,14 @@ const publicCases = [
 ];
 
 const taskDefs = {
-  classify:{label:'먼저 점검할 대상 찾기',sub:'정상·고장·우선순위 나누기',models:['xgb','rf']},
-  forecast:{label:'앞으로의 추세 예측하기',sub:'다음 달·향후 수치 전망',models:['chronos','arima']},
-  anomaly:{label:'평소와 다른 이상 찾기',sub:'특이 시간대·비정상 기록 포착',models:['isolation','kmeans']},
-  predict:{label:'목표 수치 예측하기',sub:'조건에 따른 사용량·수치 계산',models:['xgb','rf','linear']},
-  cluster:{label:'비슷한 항목끼리 묶기',sub:'특성이 비슷한 그룹으로 분류',models:['kmeans']},
-  text:{label:'문서 분류 · 핵심 요약하기',sub:'보고서·민원 정리 (Mini-RAG)',models:['bert','bart']},
-  image:{label:'사진 상태 구분하기',sub:'정상·확인 필요 사진 자동 분류',models:['yolo','vit']},
-  audio:{label:'녹음을 글로 옮기기',sub:'회의·인터뷰 녹취 정리',models:['whisper']}
+  classify:{label:'점검 우선순위 분류',sub:'정상·고장·우선순위 구분',models:['xgb','rf']},
+  forecast:{label:'향후 추세 예측',sub:'다음 달·향후 기간 수치 전망',models:['chronos','arima']},
+  anomaly:{label:'이상 패턴 탐지',sub:'평소와 다른 특이 기록 포착',models:['isolation','kmeans']},
+  predict:{label:'목표 수치 예측',sub:'조건에 따른 사용량·수치 계산',models:['xgb','rf','linear']},
+  cluster:{label:'유사 항목 그룹 분류',sub:'특성이 비슷한 항목 묶기',models:['kmeans']},
+  text:{label:'문서 분류 · 핵심 요약',sub:'보고서·규정·민원 정리',models:['bert','bart']},
+  image:{label:'현장 사진 상태 판별',sub:'정상·확인 필요 사진 분류',models:['yolo','vit']},
+  audio:{label:'녹음 파일 텍스트 변환',sub:'회의·인터뷰 녹취록 정리',models:['whisper']}
 };
 
 const templates = {
@@ -395,7 +395,7 @@ const templates = {
 | 관찰 필요 | 16건 | 40.0% |
 | 정기 점검 | 13건 | 32.5% |
 
-# 2. 바로 할 일
+# 2. 후속 조치
 - 가동시간 2,000시간 이상·정비 2회 이하 설비 11건 우선 확인`,
   json:`{
   "title": "2026년 1분기 설비 점검 요약 보고",
@@ -422,7 +422,10 @@ let state = {
   caseRef:null,
   task:null,
   model:null,
+  targetCol:null,
+  stdTab:'md',
   result:false,
+  showAllModels:false,
   caseFilter:'전체',
   guideTab:'md',
   modelFilter:'전체',
@@ -432,7 +435,23 @@ let state = {
 
 const esc = x => String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const getModel = id => modelList.find(m=>m.id===id) || modelList[0];
-const palette = ['#087e78','#2a648b','#4ca69a','#d49228','#6c8390'];
+const getModelVersion = id => {
+  const m = getModel(id);
+  const saved = state.modelVersions?.[m.id];
+  return saved && m.versions.includes(saved) ? saved : m.versions[0];
+};
+const palette = ['#2580f7','#1b3c7c','#5ba4ff','#0ea5e9','#64748b'];
+
+const taskIcons = {
+  classify:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h12"/><path d="M4 10h9"/><path d="M4 15h6"/><path d="m14 13 2 2 3-3"/></svg>',
+  forecast:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15h14"/><path d="m4 12 4-4 3 3 5-6"/><path d="M13 5h3v3"/></svg>',
+  anomaly:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 2.5 16h15L10 3z"/><path d="M10 8v3.5"/><circle cx="10" cy="14" r=".7" fill="currentColor" stroke="none"/></svg>',
+  predict:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="10" width="3.2" height="6" rx="1"/><rect x="8.4" y="6" width="3.2" height="10" rx="1"/><rect x="13.8" y="3.5" width="3.2" height="12.5" rx="1"/></svg>',
+  cluster:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="7" r="2.5"/><circle cx="14" cy="6" r="2"/><circle cx="12.5" cy="14" r="3"/></svg>',
+  text:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 7h6"/><path d="M7 10.5h6"/><path d="M7 14h4"/></svg>',
+  image:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.5" cy="8.5" r="1.2"/><path d="m17 13-3.5-3.5L7 16"/></svg>',
+  audio:'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9v2"/><path d="M7 6v8"/><path d="M10 4v12"/><path d="M13 6v8"/><path d="M16 9v2"/></svg>'
+};
 
 function formatBytes(bytes){
   if(!Number.isFinite(bytes)||bytes<0)return '';
@@ -453,36 +472,47 @@ function availableTasks(d){
 }
 
 function stepsBar(step){
-  const list=[['home','1','파일 선택'],['setup','2','질문 고르기'],['results','3','결과 보기']];
+  const list=[['home','1','파일 선택'],['setup','2','분석 설정'],['results','3','결과 확인']];
   const idx={home:0,setup:1,results:2,stats:2}[step]??0;
   return '<div class="steps" aria-label="진행 단계">'+list.map(([id,n,label],i)=>{
     const cls=i===idx?'active':i<idx?'done':'';
     const clickable=(id==='home')||(id==='setup'&&state.dataset)||(id==='results'&&state.result);
-    const inner='<i>'+n+'</i>'+label;
+    const mark=i<idx?'✓':n;
+    const inner='<i>'+mark+'</i>'+label+(i===idx?'<span class="req-star">*</span>':'');
     return (clickable&&i!==idx?'<a class="step-pill '+cls+'" href="#'+id+'">'+inner+'</a>':'<span class="step-pill '+cls+'">'+inner+'</span>')+(i<2?'<span class="step-sep">›</span>':'');
   }).join('')+'</div>';
 }
 
-/* 1. 첫 화면 — 초간단 파일 업로드 + 예시 3개 */
+/* 1. 첫 화면 — FabriX 스타일 업로드 & 샘플 런치패드 */
 function homeView(){
   const resume=state.dataset
-    ? '<div class="resume-strip"><strong>열어둔 파일: '+esc(state.dataset.name||state.dataset.file)+'</strong><div class="actions"><button type="button" class="secondary-button" data-action="go" data-id="'+(state.result?'results':'setup')+'">이어서 보기</button><button type="button" class="text-button" data-action="clear-data">지우기</button></div></div>'
+    ? '<div class="resume-strip"><strong>선택된 파일: '+esc(state.dataset.name||state.dataset.file)+'</strong><div class="actions"><button type="button" class="primary-button" style="min-height:34px;padding:6px 14px;font-size:13px" data-action="go" data-id="'+(state.result?'results':'setup')+'">이어서 보기</button><button type="button" class="text-button" data-action="clear-data">초기화</button></div></div>'
     : '';
-  return '<div class="hero-home">'+
-    '<div class="page-head"><div><h1>파일을 올리면 AI가 결과를 보여드려요</h1><p>파일을 끌어다 놓거나, 아래 예시 버튼 하나만 눌러 보세요.</p></div></div>'+
-    resume+
-    '<div id="dropzone" class="dropzone">'+
-      '<div class="drop-icon" aria-hidden="true">↑</div>'+
-      '<strong>여기에 파일을 놓으세요</strong>'+
-      '<p class="sub">CSV · 엑셀 · 한글(HWPX) · 워드 · PPT · PDF · JSON · MD · HTML · 사진 · 음성 (용량 제한 없음)</p>'+
-      '<button type="button" class="primary-button big" data-action="choose-file">파일 선택하기</button>'+
-      '<input type="file" id="local-file" class="file-input" accept="'+supportedExts.map(e=>'.'+e).join(',')+'" aria-label="파일 선택" tabindex="-1">'+
-    '</div>'+
-    '<div class="quick-samples"><p>파일이 없으신가요? 예시로 바로 체험해 보세요</p><div class="sample-chips">'+
-      sampleDefs.map(s=>'<button type="button" class="sample-chip" data-action="sample" data-id="'+s.id+'">'+esc(s.chip)+' →</button>').join('')+
-    '</div></div>'+
-    '<p class="quiet-note">공개 시연 화면입니다 · 개인정보, 대외비, 폐지된 구버전 문서는 올리지 마세요</p>'+
-  '</div>';
+  const sampleSub={
+    maintenance:'가동시간·정비횟수 기반 우선 점검 대상 분류',
+    volume:'36개월 이력 기반 선형 추세 예측 및 비교',
+    operation:'온도·압력·전력 계측 이상 패턴 탐지'
+  };
+  return stepsBar('home')+
+    '<div class="hero-home">'+
+      '<div class="page-head"><div><h1>데이터 분석 · 문서 구조화</h1><p>분석할 파일을 업로드하거나 아래 샘플 데이터를 선택하십시오.</p></div></div>'+
+      resume+
+      '<div id="dropzone" class="dropzone">'+
+        '<div class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg></div>'+
+        '<strong>파일을 끌어다 놓거나 선택하십시오</strong>'+
+        '<p class="sub">CSV · Excel(XLSX) · HWPX · DOCX · HTML · JSON · MD · TXT · PDF · 이미지 · 음성</p>'+
+        '<button type="button" class="primary-button big" data-action="choose-file">파일 선택</button>'+
+        '<input type="file" id="local-file" class="file-input" accept="'+supportedExts.map(e=>'.'+e).join(',')+'" aria-label="파일 선택" tabindex="-1">'+
+      '</div>'+
+      '<div class="quick-samples"><p class="section-label">샘플 데이터로 바로 실행</p><div class="sample-cards">'+
+        sampleDefs.map(s=>'<button type="button" class="sample-card" data-action="sample" data-id="'+s.id+'">'+
+          '<span class="tile-icon" aria-hidden="true">'+(taskIcons[s.defaultTask]||taskIcons.classify)+'</span>'+
+          '<strong>'+esc(s.chip)+'</strong>'+
+          '<small>'+esc(sampleSub[s.id]||s.file)+'</small>'+
+        '</button>').join('')+
+      '</div></div>'+
+      '<p class="quiet-note">공개 시연 화면 · 개인정보·대외비·폐지 문서 업로드 금지</p>'+
+    '</div>';
 }
 
 function fileKind(d){
@@ -492,111 +522,163 @@ function fileKind(d){
   return {label:'문서형 · 검색/요약',cls:'doc'};
 }
 
-/* 2. 질문 고르기 화면 — 파일 확인 + 질문 선택 + 모델 선택을 한 화면에! */
+/* 2. 분석 설정 화면 — FabriX 스타일 타일 선택 + 설정 행 */
 function setupView(){
   const d=state.dataset;
   if(!d)return homeView();
   const tasks=availableTasks(d);
-  const models=taskDefs[state.task]?.models||['xgb'];
+  const recIds=taskDefs[state.task]?.models||['xgb'];
+  const otherModels=modelList.filter(m=>!recIds.includes(m.id));
+  const curModel=getModel(state.model);
+  const curVersion=getModelVersion(curModel.id);
+  const isExtraSelected=!recIds.includes(curModel.id);
+  const visibleExtras=state.showAllModels?otherModels:(isExtraSelected?[curModel]:[]);
+  const hiddenCount=otherModels.length-visibleExtras.length;
   const kind=fileKind(d);
   const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':''].filter(Boolean).join(' · ');
 
   let tip='';
   if(d.htmlTableExtracted){
-    tip='<div class="tip-bar ok"><span>HTML 문서에서 표를 자동으로 꺼냈어요. 바로 CSV로 저장할 수 있어요.</span><button type="button" class="secondary-button" data-action="export-html-csv" style="min-height:34px;padding:6px 12px;font-size:13px">CSV로 저장</button></div>';
+    tip='<div class="tip-bar ok"><span>HTML 표 추출 완료 — CSV로 바로 저장할 수 있습니다.</span><button type="button" class="secondary-button" data-action="export-html-csv" style="min-height:32px;padding:5px 12px;font-size:12.5px">CSV 저장</button></div>';
+  }else if(d.parsedInBrowser){
+    const msg=d.cols?.length
+      ? d.ext.toUpperCase()+' 시트('+d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열) 추출 완료 — 브라우저에서 직접 계산합니다.'
+      : d.ext.toUpperCase()+' 본문·표 추출 완료 — 결과 화면에서 표준 MD·JSON으로 변환할 수 있습니다.';
+    tip='<div class="tip-bar ok"><span>'+esc(msg)+'</span></div>';
   }else if(['hwpx','hwp','docx','doc','pptx','ppt','pdf'].includes(d.ext)){
-    tip='<div class="tip-bar warn"><span>'+d.ext.toUpperCase()+' 문서는 표 병합을 풀고 텍스트(MD)로 정리하면 AI 인식률이 높아집니다.</span><button type="button" class="text-button" data-action="go" data-id="guide">정리 예시 보기 →</button></div>';
+    tip='<div class="tip-bar warn"><span>'+d.ext.toUpperCase()+' 형식은 브라우저 직접 추출 미지원으로 시연 예시로 표시됩니다. (CSV·XLSX·HWPX·DOCX·HTML 실제 처리 지원)</span><button type="button" class="text-button" data-action="go" data-id="guide">정리 기준 →</button></div>';
   }
 
   let previewBody='';
   if(d.cols?.length){
     previewBody='<div class="table-wrap"><table><thead><tr>'+d.cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
       d.rows.slice(0,5).map(r=>'<tr>'+d.cols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
-    '</tbody></table></div>'+(isTabularCalculable(d)?'<div style="margin-top:12px"><button type="button" class="secondary-button" data-action="run-csv" style="min-height:36px;font-size:13px">평균·빈칸 기초 통계 계산하기</button></div>':'');
+    '</tbody></table></div>'+(isTabularCalculable(d)?'<div style="margin-top:12px"><button type="button" class="secondary-button" data-action="run-csv" style="min-height:34px;font-size:13px">기초 통계 계산</button></div>':'');
   }else if(d.textPreview){
     previewBody='<pre class="text-preview">'+esc(d.textPreview)+'</pre>';
   }
 
+  const numCols=window.EDEngine?window.EDEngine.getNumericCols(d):[];
+  const isTabularTask=['classify','forecast','anomaly','predict','cluster'].includes(state.task);
+  let targetRow='';
+  if(isTabularTask&&numCols.length>=2){
+    const activeIdx=(Number.isInteger(state.targetCol)&&numCols.some(c=>c.i===state.targetCol))
+      ? state.targetCol
+      : window.EDEngine.pickDefaultTargetCol(d,numCols);
+    const ctrl=numCols.length<=5
+      ? numCols.map(c=>'<button type="button" class="version-pill" data-action="pick-target-col" data-col="'+c.i+'" aria-pressed="'+(c.i===activeIdx)+'">'+esc(c.label)+'</button>').join('')
+      : '<select class="target-select" data-target-col="1" aria-label="분석 대상 수치 열 선택">'+
+          numCols.map(c=>'<option value="'+c.i+'"'+(c.i===activeIdx?' selected':'')+'>'+esc(c.label)+'</option>').join('')+
+        '</select>';
+    targetRow='<div class="setting-row"><span class="setting-label">분석 대상 열</span><div class="setting-control">'+ctrl+'</div></div>';
+  }
+
+  const recPills=recIds.map((id,i)=>
+    '<button type="button" class="model-pill" data-action="pick-model" data-id="'+id+'" aria-pressed="'+(id===curModel.id)+'">'+esc(getModel(id).name)+(i===0?' (추천)':'')+'</button>'
+  ).join('');
+  const extraPills=visibleExtras.length
+    ? '<span class="pill-sep" aria-hidden="true"></span>'+visibleExtras.map(m=>
+        '<button type="button" class="model-pill extra" data-action="pick-model" data-id="'+m.id+'" aria-pressed="'+(m.id===curModel.id)+'">'+esc(m.name)+'</button>'
+      ).join('')
+    : '';
+  const moreToggleBtn=otherModels.length
+    ? '<button type="button" class="fabrix-toggle-btn" data-action="toggle-more-models" aria-expanded="'+state.showAllModels+'"><span class="mini-pill">'+(state.showAllModels?'접기':'전체')+'</span>'+(state.showAllModels?'추천 모델만 보기 ▴':'다른 모델 더보기 (+'+hiddenCount+') ▾')+'</button>'
+    : '';
+  const versionPills=curModel.versions.map(v=>
+    '<button type="button" class="version-pill" data-action="pick-version" data-ver="'+esc(v)+'" aria-pressed="'+(v===curVersion)+'">'+esc(v)+'</button>'
+  ).join('');
+
   return stepsBar('setup')+
-    '<section class="card file-bar"><div class="file-info"><span class="ext-badge">'+esc(d.ext.toUpperCase())+'</span><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>'+esc(d.name||d.file)+'</strong><span class="kind-badge '+kind.cls+'">'+esc(kind.label)+'</span></div><small>'+esc(meta||'파일 준비 완료')+'</small></div></div>'+
-    '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">원본 보기</button><button type="button" class="secondary-button" data-action="go" data-id="home">파일 바꾸기</button></div></section>'+
+    '<section class="card file-bar"><div class="file-info"><span class="ext-badge">'+esc(d.ext.toUpperCase())+'</span><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>'+esc(d.name||d.file)+'</strong><span class="kind-badge '+kind.cls+'">'+esc(kind.label)+'</span></div><small>'+esc(meta||'준비 완료')+'</small></div></div>'+
+    '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">원본 보기</button><button type="button" class="secondary-button" data-action="go" data-id="home">파일 변경</button></div></section>'+
     tip+
-    '<section class="card question-section"><h2>무엇을 알고 싶으세요?</h2>'+
-      '<div class="question-grid">'+tasks.map(t=>'<button type="button" class="q-card" data-action="pick-task" data-id="'+t+'" aria-pressed="'+(t===state.task)+'"><strong>'+esc(taskDefs[t].label)+'</strong><small>'+esc(taskDefs[t].sub)+'</small></button>').join('')+'</div>'+
-      '<div class="model-strip"><span class="label">사용할 AI</span>'+
-        models.map((id,i)=>'<button type="button" class="model-pill" data-action="pick-model" data-id="'+id+'" aria-pressed="'+(id===state.model)+'">'+esc(getModel(id).name)+(i===0?' (추천)':'')+'</button>').join('')+
-      '</div>'+
-      '<div class="run-bar"><span class="hint">기본 추천 AI가 이미 골라져 있어요. 바로 누르시면 됩니다.</span><button type="button" class="primary-button big" data-action="run-demo">결과 보기 →</button></div>'+
+    '<section class="fabrix-section">'+
+      '<div class="fabrix-sec-head"><h2>분석 항목<span class="req-star">*</span></h2></div>'+
+      '<div class="question-grid">'+tasks.map(t=>'<button type="button" class="q-card" data-action="pick-task" data-id="'+t+'" aria-pressed="'+(t===state.task)+'">'+
+        '<span class="tile-icon" aria-hidden="true">'+(taskIcons[t]||taskIcons.classify)+'</span>'+
+        '<strong>'+esc(taskDefs[t].label)+'</strong>'+
+        '<small>'+esc(taskDefs[t].sub)+'</small>'+
+      '</button>').join('')+'</div>'+
     '</section>'+
-    (previewBody?'<details class="fold-box"><summary><span>올린 데이터 미리보기</span></summary><div class="fold-body">'+previewBody+'</div></details>':'');
+    '<section class="fabrix-section">'+
+      '<div class="fabrix-sec-head"><h2>모델<span class="req-star">*</span></h2>'+moreToggleBtn+'</div>'+
+      '<div class="setting-rows">'+
+        '<div class="setting-row"><span class="setting-label">AI 모델<span class="req-star">*</span></span><div class="setting-control"><span class="dark-badge">추천</span>'+recPills+extraPills+'</div></div>'+
+        '<div class="setting-row"><span class="setting-label">모델 버전<span class="req-star">*</span></span><div class="setting-control">'+versionPills+'</div></div>'+
+        targetRow+
+      '</div>'+
+    '</section>'+
+    '<div class="run-bar">'+
+      '<span class="run-summary"><span class="dark-badge">적용</span>'+esc(curModel.name)+' · '+esc(curVersion)+'</span>'+
+      '<div class="run-actions"><button type="button" class="secondary-button" data-action="go" data-id="home">이전</button><button type="button" class="primary-button big" data-action="run-demo">결과 보기</button></div>'+
+    '</div>'+
+    (previewBody?'<details class="fold-box"><summary><span>데이터 미리보기</span></summary><div class="fold-body">'+previewBody+'</div></details>':'');
 }
 
-/* 경량 순수 SVG 차트 */
+/* 경량 순수 SVG 차트 (FabriX Blue 팔레트) */
 function svgBarChart(labels,values,unit){
   const max=Math.max(...values,1);
-  const W=460,H=220,pL=46,pR=16,pT=26,pB=34;
-  const cw=W-pL-pR,ch=H-pT-pB,step=cw/labels.length,bw=Math.min(52,Math.max(24,step*0.48));
+  const W=460,H=220,pL=48,pR=16,pT=26,pB=36;
+  const cw=W-pL-pR,ch=H-pT-pB,step=cw/Math.max(1,labels.length),bw=Math.min(52,Math.max(20,step*0.48));
+  const fs=labels.length>=6?10.5:12;
   const grid=[0,0.5,1].map(r=>{
     const y=(pT+ch*(1-r)).toFixed(1);
-    return '<line x1="'+pL+'" y1="'+y+'" x2="'+(W-pR)+'" y2="'+y+'" stroke="'+(r===0?'#a5b6be':'#eaf0f2')+'" stroke-width="1"/>'+
-      '<text x="'+(pL-8)+'" y="'+(Number(y)+4)+'" text-anchor="end" font-size="11" fill="#6b7b86">'+Math.round(max*r).toLocaleString()+'</text>';
+    return '<line x1="'+pL+'" y1="'+y+'" x2="'+(W-pR)+'" y2="'+y+'" stroke="'+(r===0?'#b8c2d1':'#edf1f7')+'" stroke-width="1"/>'+
+      '<text x="'+(pL-8)+'" y="'+(Number(y)+4)+'" text-anchor="end" font-size="11" fill="#788494">'+Math.round(max*r).toLocaleString()+'</text>';
   }).join('');
   const bars=labels.map((l,i)=>{
     const v=values[i]||0,h=Math.max(3,ch*(v/max)),x=pL+step*i+(step-bw)/2,y=pT+ch-h;
-    return '<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="4" fill="'+palette[i%palette.length]+'"/>'+
-      '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(y-8).toFixed(1)+'" text-anchor="middle" font-size="12" font-weight="700" fill="#172733">'+v.toLocaleString()+esc(unit)+'</text>'+
-      '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(H-12)+'" text-anchor="middle" font-size="12" fill="#495c68">'+esc(l)+'</text>';
+    return '<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="5" fill="'+palette[i%palette.length]+'"/>'+
+      '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(y-8).toFixed(1)+'" text-anchor="middle" font-size="'+fs+'" font-weight="700" fill="#191f28">'+v.toLocaleString()+esc(unit)+'</text>'+
+      '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(H-12)+'" text-anchor="middle" font-size="'+fs+'" fill="#4e5968">'+esc(l)+'</text>';
   }).join('');
   return '<svg class="svg-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="분석 결과 막대 차트">'+grid+bars+'</svg>';
 }
 
-function svgLineChart(labels,values,unit){
-  const max=Math.max(...values,1)*1.08,min=Math.max(0,Math.min(...values)*0.86),span=Math.max(1,max-min);
-  const W=460,H=220,pL=54,pR=24,pT=26,pB=34,cw=W-pL-pR,ch=H-pT-pB;
+function svgLineChart(labels,values,unit,forecastFromIdx){
+  const rawMax=Math.max(...values,1),rawMin=Math.min(...values,0);
+  const max=rawMax*1.08,min=rawMin>=0?Math.max(0,Math.min(...values)*0.86):rawMin*1.12;
+  const span=Math.max(1,max-min);
+  const W=460,H=220,pL=54,pR=24,pT=26,pB=36,cw=W-pL-pR,ch=H-pT-pB;
+  const fs=labels.length>=6?10.5:12;
   const pts=values.map((v,i)=>[labels.length===1?pL+cw/2:pL+(cw*i)/(labels.length-1),pT+ch*(1-(v-min)/span),v]);
   const grid=[0,0.5,1].map(r=>{
     const y=(pT+ch*(1-r)).toFixed(1);
-    return '<line x1="'+pL+'" y1="'+y+'" x2="'+(W-pR)+'" y2="'+y+'" stroke="'+(r===0?'#a5b6be':'#eaf0f2')+'" stroke-width="1"/>'+
-      '<text x="'+(pL-8)+'" y="'+(Number(y)+4)+'" text-anchor="end" font-size="11" fill="#6b7b86">'+Math.round(min+span*r).toLocaleString()+'</text>';
+    return '<line x1="'+pL+'" y1="'+y+'" x2="'+(W-pR)+'" y2="'+y+'" stroke="'+(r===0?'#b8c2d1':'#edf1f7')+'" stroke-width="1"/>'+
+      '<text x="'+(pL-8)+'" y="'+(Number(y)+4)+'" text-anchor="end" font-size="11" fill="#788494">'+Math.round(min+span*r).toLocaleString()+'</text>';
   }).join('');
-  const poly=pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
   const area='M '+pts[0][0].toFixed(1)+' '+(pT+ch)+' L '+pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L ')+' L '+pts[pts.length-1][0].toFixed(1)+' '+(pT+ch)+' Z';
-  const dots=pts.map((p,i)=>
-    '<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="5" fill="#fff" stroke="#087e78" stroke-width="3"/>'+
-    '<text x="'+p[0].toFixed(1)+'" y="'+(p[1]-11).toFixed(1)+'" text-anchor="middle" font-size="12" font-weight="700" fill="#172733">'+p[2].toLocaleString()+esc(unit)+'</text>'+
-    '<text x="'+p[0].toFixed(1)+'" y="'+(H-12)+'" text-anchor="middle" font-size="12" fill="#495c68">'+esc(labels[i])+'</text>'
-  ).join('');
-  return '<svg class="svg-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="추세 예측 차트">'+grid+'<path d="'+area+'" fill="#087e781a"/><polyline fill="none" stroke="#087e78" stroke-width="3" points="'+poly+'"/>'+dots+'</svg>';
+  let lines='';
+  if(Number.isInteger(forecastFromIdx)&&forecastFromIdx>0&&forecastFromIdx<pts.length){
+    const actPoly=pts.slice(0,forecastFromIdx).map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+    const predPoly=pts.slice(forecastFromIdx-1).map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+    lines='<polyline fill="none" stroke="#2580f7" stroke-width="3" points="'+actPoly+'"/>'+
+      '<polyline fill="none" stroke="#1b3c7c" stroke-width="3" stroke-dasharray="6 4" points="'+predPoly+'"/>';
+  }else{
+    const poly=pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+    lines='<polyline fill="none" stroke="#2580f7" stroke-width="3" points="'+poly+'"/>';
+  }
+  const dots=pts.map((p,i)=>{
+    const isPred=Number.isInteger(forecastFromIdx)&&i>=forecastFromIdx;
+    return '<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="4.8" fill="#fff" stroke="'+(isPred?'#1b3c7c':'#2580f7')+'" stroke-width="3"/>'+
+      '<text x="'+p[0].toFixed(1)+'" y="'+(p[1]-11).toFixed(1)+'" text-anchor="middle" font-size="'+fs+'" font-weight="700" fill="'+(isPred?'#1b3c7c':'#191f28')+'">'+p[2].toLocaleString()+esc(unit)+'</text>'+
+      '<text x="'+p[0].toFixed(1)+'" y="'+(H-12)+'" text-anchor="middle" font-size="'+fs+'" fill="'+(isPred?'#1b3c7c':'#4e5968')+'">'+esc(labels[i])+'</text>';
+  }).join('');
+  return '<svg class="svg-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="추세 예측 차트">'+grid+'<path d="'+area+'" fill="#2580f714"/>'+lines+dots+'</svg>';
 }
 
 function buildResultData(d){
   const m=getModel(state.model);
   if(state.caseRef?.resultOverride){
-    return {...state.caseRef.resultOverride,m};
+    return {...state.caseRef.resultOverride,isReal:false,m};
   }
-  if(state.task==='classify'){
-    const fields=['가동시간(h)','정비횟수','고장 여부'];
-    const useSel=fields.every(c=>d.cols?.includes(c))&&d.rows?.length>0;
-    const src=useSel?d:sampleDefs[0];
-    const [hi,si,sti]=fields.map(c=>src.cols.indexOf(c));
-    let fail=0,comb=0,watch=0,norm=0;
-    for(const r of src.rows){
-      if(r[sti]==='고장'){fail++;continue;}
-      const h=csvNumber(r[hi]),n=csvNumber(r[si]);
-      if(h===null||n===null)continue;
-      if(h>=2000&&n<=2)comb++;
-      else if(h>=2000||n<=2)watch++;
-      else norm++;
+  if(window.EDEngine){
+    if(['classify','forecast','anomaly','predict','cluster'].includes(state.task)&&d.cols?.length&&d.rows?.length){
+      return window.EDEngine.analyzeTabular(d,state.task,m,state.targetCol);
     }
-    const urgent=fail+comb,total=urgent+watch+norm;
-    return {
-      title:'점검 우선순위 결과',
-      labels:['우선 점검','관찰 필요','정기 점검'],values:[urgent,watch,norm],unit:'건',
-      kpi1:['전체 분석',total+'건',d.file||d.name],
-      kpi2:['먼저 확인할 대상',urgent+'건','전체의 '+(total?(urgent/total*100).toFixed(1):'0')+'%'],
-      oneLine:'고장 이력('+fail+'건)과 장시간 가동·저정비('+comb+'건)를 합친 '+urgent+'건을 먼저 점검하면 됩니다.',
-      m
-    };
+    if(state.task==='text'&&(d.rawText||d.textPreview||d.docInfo)){
+      return window.EDEngine.analyzeDocument(d,m);
+    }
   }
   const map={
     forecast:{
@@ -604,35 +686,42 @@ function buildResultData(d){
       labels:['현재','다음 달','2개월 후','3개월 후'],values:[10200,10800,11400,9800],unit:'배럴',
       kpi1:['분석 이력',(d.rows?.length||36)+'개월',d.file||d.name],
       kpi2:['가장 높은 달','11,400배럴','2개월 후 정점 예상'],
-      oneLine:'2개월 후 출하량이 11,400배럴로 가장 높고 그다음 달 1,600배럴 줄어들 전망입니다. 재고 여유를 미리 확인하세요.'
+      oneLine:'2개월 후 출하량이 11,400배럴로 정점에 도달한 뒤 1,600배럴 감소할 전망입니다. 재고 여유를 사전 점검하십시오.'
     },
     anomaly:{
       title:'시간대별 이상 감지 건수',
       labels:['09시','12시','15시'],values:[2,8,3],unit:'건',
       kpi1:['이상 감지','총 13건',d.file||d.name],
       kpi2:['가장 많이 몰린 시간','12시 · 8건','전체의 61.5% 집중'],
-      oneLine:'이상이 12시 구간에 집중(8건)되어 있습니다. 해당 시간의 운전 일지와 부하 변동을 먼저 확인해 보세요.'
+      oneLine:'이상이 12시 구간에 집중(8건)되어 있습니다. 해당 시간의 운전 일지와 부하 변동을 우선 확인하십시오.'
     },
     predict:{
       title:'설비별 예상 전력 사용량',
       labels:['1호기','2호기','3호기'],values:[82,64,73],unit:'kWh',
       kpi1:['예측 대상','3개 호기',d.file||d.name],
       kpi2:['최고 예상치','1호기 · 82kWh','2호기보다 18kWh 높음'],
-      oneLine:'1호기 예상 사용량(82kWh)이 2호기보다 28% 높습니다. 가동시간과 부하 편차를 함께 점검하면 좋습니다.'
+      oneLine:'1호기 예상 사용량(82kWh)이 2호기보다 28% 높습니다. 가동시간과 부하 편차를 함께 점검할 필요가 있습니다.'
     },
     cluster:{
       title:'비슷한 특성 그룹 분포',
       labels:['유형 A','유형 B','유형 C'],values:[18,12,9],unit:'건',
       kpi1:['전체 항목','39건',d.file||d.name],
       kpi2:['가장 큰 그룹','유형 A · 18건','전체의 46.2%'],
-      oneLine:'비슷한 조건의 항목 39건을 3개 그룹으로 묶었습니다. 유형 A부터 공통 점검 기준을 세우면 효율적입니다.'
+      oneLine:'유사 조건의 항목 39건을 3개 그룹으로 분류했습니다. 유형 A부터 공통 점검 기준을 적용할 수 있습니다.'
+    },
+    classify:{
+      title:'점검 우선순위 분류',
+      labels:['우선 점검','관찰 필요','정기 점검'],values:[11,16,13],unit:'건',
+      kpi1:['전체 분석','40건',d.file||d.name],
+      kpi2:['우선 점검 대상','11건','전체의 27.5%'],
+      oneLine:'전체 40건 중 우선 점검 11건을 선별했습니다.'
     },
     text:{
       title:'문서 주제별 자동 분류',
       labels:['운영','정비','안전'],values:[15,11,7],unit:'건',
       kpi1:['분류 문서','총 33건',d.file||d.name],
       kpi2:['가장 많은 주제','운영 · 15건','전체의 45.5%'],
-      oneLine:m.id==='bart'?'핵심 요약: “다음 주 월요일 2호기 정기 점검 진행, 설비팀은 금요일까지 점검표 공유”':'운영 문서가 15건으로 가장 많습니다. 주제별로 담당 부서에 바로 배분할 수 있어요.'
+      oneLine:m.id==='bart'?'핵심 요약: “다음 주 월요일 2호기 정기 점검 진행, 설비팀은 금요일까지 점검표 공유”':'운영 문서가 15건으로 가장 많습니다. 주제별로 담당 부서에 바로 배분할 수 있습니다.'
     },
     image:{
       title:'현장 사진 자동 판별',
@@ -649,7 +738,7 @@ function buildResultData(d){
       oneLine:'“09:10 — 다음 주 월요일 2호기 정기 점검 진행” 등 주요 결정 구간을 회의록으로 정리했습니다.'
     }
   }[state.task];
-  return {...map,m};
+  return {...map,isReal:false,m};
 }
 
 function inputPaneHtml(d){
@@ -685,8 +774,11 @@ function resultsView(){
   const d=state.dataset;
   if(!d||!state.result)return homeView();
   const rep=buildResultData(d);
+  const selVer=getModelVersion(rep.m.id);
   const total=rep.values.reduce((a,b)=>a+b,0)||1;
-  const chart=state.task==='forecast'?svgLineChart(rep.labels,rep.values,rep.unit):svgBarChart(rep.labels,rep.values,rep.unit);
+  const chart=(rep.chartType==='line'||state.task==='forecast')
+    ? svgLineChart(rep.labels,rep.values,rep.unit,rep.forecastFromIdx)
+    : svgBarChart(rep.labels,rep.values,rep.unit);
   const rows=rep.labels.map((l,i)=>{
     const v=rep.values[i],pct=(v/total*100).toFixed(1);
     return '<tr><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td><td><div class="share-bar"><div class="share-track"><i style="width:'+pct+'%;background:'+palette[i%palette.length]+'"></i></div><span class="num" style="min-width:40px">'+pct+'%</span></div></td></tr>';
@@ -694,10 +786,11 @@ function resultsView(){
 
   const topAction=state.caseRef
     ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 사례 목록</button>'
-    : '<button type="button" class="secondary-button" data-action="go" data-id="setup">질문 바꾸기</button>';
+    : '<button type="button" class="secondary-button" data-action="go" data-id="setup">분석 설정 변경</button>';
 
-  const badges=(state.caseRef?'<span class="tag '+state.caseRef.badge+'">'+esc(state.caseRef.org)+'</span>':'')+
-    '<span class="tag ai">'+esc(rep.m.name)+'</span>';
+  const badges=(rep.isReal?'<span class="tag real">브라우저 실제 계산</span>':'')+
+    (state.caseRef?'<span class="tag '+state.caseRef.badge+'">'+esc(state.caseRef.org)+'</span>':'')+
+    '<span class="tag ai">'+esc(rep.m.name)+' · '+esc(selVer)+'</span>';
 
   const outputPane='<section class="card io-pane output">'+
     '<div class="pane-label"><span class="pane-badge out">결과물</span><span class="snapshot-meta">'+esc(rep.kpi2[1])+'</span></div>'+
@@ -711,32 +804,54 @@ function resultsView(){
       '<button type="button" class="secondary-button" data-action="export-json" title="데이터 레이크 적재용 JSON 추출">JSON</button>'+
     '</div></section>';
 
-  const selVer=state.modelVersions?.[rep.m.id]||'현업 권장 (경량 · 확인 후 확정 예정)';
+  const extraSection=(rep.extraRows?.length&&rep.extraCols?.length)
+    ? '<section class="card extra-card"><div class="extra-card-head"><h2>'+esc(rep.extraTitle||'상세 계산 내역')+'</h2><span class="snapshot-meta">'+esc(rep.kpi1[1])+'</span></div>'+
+      '<div class="table-wrap"><table><thead><tr>'+rep.extraCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+        rep.extraRows.map(r=>'<tr>'+r.map((cell,i)=>'<td>'+(i===0?'<strong>'+esc(cell)+'</strong>':esc(cell))+'</td>').join('')+'</tr>').join('')+
+      '</tbody></table></div></section>'
+    : '';
+
+  const stdCode=state.stdTab==='json'?rep.standardJson:rep.standardMd;
+  const stdSection=(rep.standardMd&&rep.standardJson)
+    ? '<section class="card extra-card"><div class="extra-card-head"><h2>AI 학습용 표준 변환 결과</h2><div class="code-tabs">'+
+        '<button type="button" class="filter-pill '+(state.stdTab==='md'?'active':'')+'" data-action="std-tab" data-id="md">Markdown (.md)</button>'+
+        '<button type="button" class="filter-pill '+(state.stdTab==='json'?'active':'')+'" data-action="std-tab" data-id="json">JSON (.json)</button>'+
+      '</div></div>'+
+      '<pre class="code-block">'+esc(stdCode)+'</pre>'+
+      '<div class="export-row" style="margin-top:12px">'+
+        '<button type="button" class="secondary-button" data-action="copy-std-doc">변환 결과 복사</button>'+
+        '<button type="button" class="primary-button" data-action="down-std-md">MD 저장</button>'+
+        '<button type="button" class="secondary-button" data-action="down-std-json">JSON 저장</button>'+
+      '</div></section>'
+    : '';
+
   return stepsBar('results')+
     '<div class="result-head"><div class="result-head-title"><h1>'+esc(rep.title)+'</h1>'+badges+'</div>'+topAction+'</div>'+
     '<div class="io-result-grid">'+inputPaneHtml(d)+'<div class="io-result-arrow" aria-hidden="true">→</div>'+outputPane+'</div>'+
+    extraSection+
+    stdSection+
     '<details class="fold-box"><summary><span>모델 · 학습 정보 보기</span></summary><div class="fold-body"><div class="detail-grid">'+
-      '<div class="detail-item"><small>적합 모델 · 활용 목적</small><p><strong>'+esc(rep.m.name)+'</strong> — '+esc(rep.m.easy)+'</p></div>'+
+      '<div class="detail-item"><small>적용 모델 · 용도</small><p><strong>'+esc(rep.m.name)+'</strong> — '+esc(rep.m.easy)+'</p></div>'+
       '<div class="detail-item"><small>학습 방식</small><p>'+esc(rep.m.learning)+'</p></div>'+
-      '<div class="detail-item"><small>경량·버전 기준</small><p>'+esc(selVer)+'</p></div>'+
+      '<div class="detail-item"><small>선택 버전</small><p>'+esc(selVer)+'</p></div>'+
     '</div></div></details>'+
     '<div class="result-foot-bar">'+
-      '<span class="result-foot-note">'+(state.caseRef?'실제 기관 사례를 참고한 시연용 예시 수치입니다.':'시연용 예시 결과입니다.')+'</span>'+
+      '<span class="result-foot-note">'+(rep.isReal?'브라우저 내부에서 직접 계산·변환한 결과입니다. (외부 서버 전송 없음)':state.caseRef?'공개 기관 사례 기반 시연 수치입니다.':'시연용 예시 결과입니다.')+'</span>'+
       '<div class="source-foot-actions">'+
-        '<button type="button" class="primary-button" data-action="go" data-id="home">다른 파일 해보기</button>'+
-        '<button type="button" class="secondary-button" data-action="go" data-id="cases">타 기관 사례</button>'+
+        '<button type="button" class="primary-button" data-action="go" data-id="home">새 파일 분석</button>'+
+        '<button type="button" class="secondary-button" data-action="go" data-id="cases">범정부 사례</button>'+
       '</div></div>';
 }
 
-/* 4. 범정부·공공기관 실제 사례 — "넣은 데이터(파일) → 얻은 결과" 인사이트 전용 */
+/* 4. 범정부·공공기관 실제 사례 — "넣은 데이터(파일) → 얻은 결과" */
 function casesView(){
   const filters=['전체','에너지·설비','문서·행정','안전·영상','우리 팀'];
   const list=publicCases.filter(c=>state.caseFilter==='전체'||c.category===state.caseFilter);
-  return '<div class="page-head"><div><h1>타 공공기관은 이렇게 활용했어요</h1><p>에너지·설비·안전 공공기관이 어떤 데이터를 넣어 어떤 결과를 얻었는지 한눈에 보세요.</p></div></div>'+
+  return '<div class="page-head"><div><h1>범정부 · 공공기관 활용 사례</h1><p>기관별 입력 데이터와 분석 결과 요약</p></div></div>'+
     '<section class="card trend-bar-card">'+
       '<div class="trend-head"><strong>공공기관 AI 활용 추이</strong><span>예시 분포 · 베스트 50선 집계 반영 예정</span></div>'+
-      '<div class="stacked-bar" aria-hidden="true"><i style="width:45%;background:#087e78"></i><i style="width:26%;background:#2a648b"></i><i style="width:16%;background:#4ca69a"></i><i style="width:13%;background:#d49228"></i></div>'+
-      '<div class="trend-legend"><span><i style="background:#087e78"></i>예측·분류 45%</span><span><i style="background:#2a648b"></i>문서 검색·판독 26%</span><span><i style="background:#4ca69a"></i>수요·추세 예측 16%</span><span><i style="background:#d49228"></i>영상·이상탐지 13%</span></div>'+
+      '<div class="stacked-bar" aria-hidden="true"><i style="width:45%;background:#2580f7"></i><i style="width:26%;background:#1b3c7c"></i><i style="width:16%;background:#5ba4ff"></i><i style="width:13%;background:#0ea5e9"></i></div>'+
+      '<div class="trend-legend"><span><i style="background:#2580f7"></i>예측·분류 45%</span><span><i style="background:#1b3c7c"></i>문서 검색·판독 26%</span><span><i style="background:#5ba4ff"></i>수요·추세 예측 16%</span><span><i style="background:#0ea5e9"></i>영상·이상탐지 13%</span></div>'+
     '</section>'+
     '<div class="filter-row">'+filters.map(f=>'<button type="button" class="filter-pill '+(state.caseFilter===f?'active':'')+'" data-action="case-filter" data-id="'+f+'">'+f+'</button>').join('')+'</div>'+
     '<div class="insight-grid">'+list.map(c=>{
@@ -745,9 +860,9 @@ function casesView(){
         '<div class="card-tags"><span class="tag '+c.badge+'">'+esc(c.org)+'</span><span class="tag ai">'+esc(c.aiLabel)+'</span></div>'+
         '<h3>'+esc(c.title)+'</h3>'+
         '<div class="io-flow">'+
-          '<div class="io-box in"><small>넣은 데이터</small>'+esc(c.inputText)+(fname?'<div><span class="case-file-line">'+esc(fname)+'</span></div>':'')+'</div>'+
+          '<div class="io-box in"><small>입력 데이터</small>'+esc(c.inputText)+(fname?'<div><span class="case-file-line">'+esc(fname)+'</span></div>':'')+'</div>'+
           '<div class="io-arrow" aria-hidden="true">→</div>'+
-          '<div class="io-box out"><small>얻은 결과</small>'+esc(c.outputText)+'</div>'+
+          '<div class="io-box out"><small>분석 결과</small>'+esc(c.outputText)+'</div>'+
         '</div>'+
         '<div class="card-btn" style="display:flex;gap:8px">'+
           '<button type="button" class="secondary-button" style="flex:1" data-action="open-case" data-id="'+c.id+'">결과 보기 →</button>'+
@@ -757,65 +872,64 @@ function casesView(){
     }).join('')+'</div>';
 }
 
-/* 5. 파일 준비 팁 — 초간단 3색 신호등 + Before/After 비교 + 접힌 템플릿 */
+/* 5. 파일 준비 기준 — 형식별 기준 + Before/After 비교 + 표준 양식 */
 function guideView(){
   const code=templates[state.guideTab]||templates.md;
-  return '<div class="page-head"><div><h1>AI가 잘 읽는 파일 준비 팁</h1><p>복잡한 문서도 아래 기준만 지키면 AI 답변이 훨씬 정확해져요.</p></div></div>'+
+  return '<div class="page-head"><div><h1>AI 입력 파일 준비 기준</h1><p>인식 정확도를 높이기 위한 파일 형식 및 문서 정리 기준</p></div></div>'+
     '<div class="traffic-grid">'+
-      '<section class="card traffic-card good"><span class="traffic-dot"><i></i>바로 올려도 좋아요</span><strong>CSV · JSON · MD · TXT</strong><p>구조가 단순해 AI가 오차 없이 바로 읽어요.</p></section>'+
-      '<section class="card traffic-card mid"><span class="traffic-dot"><i></i>표만 꺼내면 좋아요</span><strong>Excel · HTML</strong><p>HTML을 올리면 표를 CSV로 자동 추출해 드려요.</p></section>'+
-      '<section class="card traffic-card conv"><span class="traffic-dot"><i></i>정리해 올리면 좋아요</span><strong>한글(HWPX) · 워드 · PPT · PDF</strong><p>병합 표·그림이 많아 텍스트(MD)·JSON으로 정리하면 정확도가 올라가요.</p></section>'+
+      '<section class="card traffic-card good"><span class="traffic-dot"><i></i>즉시 입력 가능</span><strong>CSV · JSON · MD · TXT</strong><p>구조가 명확해 별도 변환 없이 바로 인식됩니다.</p></section>'+
+      '<section class="card traffic-card mid"><span class="traffic-dot"><i></i>표 추출 권장</span><strong>Excel · HTML</strong><p>HTML 파일 업로드 시 표를 CSV로 자동 추출합니다.</p></section>'+
+      '<section class="card traffic-card conv"><span class="traffic-dot"><i></i>표준 변환 권장</span><strong>HWPX · DOCX · PPTX · PDF</strong><p>병합 셀·이미지가 많아 MD·JSON으로 정리하면 인식률이 향상됩니다.</p></section>'+
     '</div>'+
     '<div class="ba-grid">'+
-      '<section class="ba-box bad"><span class="ba-head">✕ 그대로 올렸을 때 (인식률 저하)</span>'+
+      '<section class="ba-box bad"><span class="ba-head">✕ 정리 전 (인식률 저하)</span>'+
         '<pre class="ba-sample">[대외비] - 3쪽 - 2024년(구버전)\n구분 | 설비현황(병합셀) | 비고\n펌프 | 11 | 16 | (그림 캡처 표)\n※ 세부 수치 별첨 이미지 참조</pre>'+
-        '<span class="ba-note">병합된 칸, 그림 속 글자, 폐지된 구버전이 섞여 AI가 숫자와 기준을 혼동합니다.</span></section>'+
+        '<span class="ba-note">병합 셀, 이미지 내 수치, 폐지된 구버전이 혼재되어 오답 원인이 됩니다.</span></section>'+
       '<div class="ba-arrow" aria-hidden="true">→</div>'+
-      '<section class="ba-box good"><span class="ba-head">✓ 정리해서 올렸을 때 (권장 표준)</span>'+
+      '<section class="ba-box good"><span class="ba-head">✓ 정리 후 (권장 표준)</span>'+
         '<pre class="ba-sample">제목: 2026년 1분기 설비 점검 (현행)\n| 구분 | 우선점검(건) | 관찰필요(건) |\n| 펌프 | 11 | 16 |\n핵심: 가동 2,000h 이상 설비 우선 확인</pre>'+
-        '<span class="ba-note">제목·기준일·현행 여부와 깔끔한 표로 정리되어 AI가 정확히 찾아 답합니다.</span></section>'+
+        '<span class="ba-note">제목·기준일·현행 여부와 단일 구조 표로 정리되어 정확도가 높아집니다.</span></section>'+
     '</div>'+
-    '<section class="card simple-rules"><h2>문서·표 준비 4가지 원칙</h2><ol class="rule-list">'+
-      '<li><strong>개인정보·폐지 문서 빼기</strong> — 현행 문서만 올려야 옛날 기준 오답을 막습니다.</li>'+
-      '<li><strong>병합된 표 칸 풀기</strong> — 칸이 합쳐져 있으면 AI가 열과 숫자를 잘못 읽습니다.</li>'+
-      '<li><strong>쪽번호·머리글·그림 본문 줄이기</strong> — 반복 장식 글을 빼고 핵심 수치는 글로 적습니다.</li>'+
-      '<li><strong>정형 표(CSV·엑셀)는 1행 제목과 단위 통일</strong> — 열 이름과 단위(건, kWh, %)만 명확하면 충분합니다.</li>'+
+    '<section class="card simple-rules"><h2>문서·표 정리 4가지 기준</h2><ol class="rule-list">'+
+      '<li><strong>개인정보·폐지 문서 제외</strong> — 현행 문서만 반영해 구버전 오답을 방지합니다.</li>'+
+      '<li><strong>병합된 표 셀 해제</strong> — 병합 셀은 열·수치 매핑 오류를 유발합니다.</li>'+
+      '<li><strong>쪽번호·머리글·이미지 본문 제거</strong> — 반복 장식을 줄이고 핵심 수치는 텍스트로 기재합니다.</li>'+
+      '<li><strong>정형 표(CSV·Excel)는 1행 열명·단위 통일</strong> — 열 이름과 단위(건, kWh, %)를 일관되게 유지합니다.</li>'+
     '</ol></section>'+
-    '<details class="fold-box"><summary><span>우리 팀 표준 양식 보기 (MD · JSON 복사 및 다운로드)</span></summary><div class="fold-body">'+
+    '<details class="fold-box"><summary><span>표준 양식 보기 (MD · JSON 복사 및 다운로드)</span></summary><div class="fold-body">'+
       '<div class="code-head"><div class="code-tabs">'+
         '<button type="button" class="filter-pill '+(state.guideTab==='md'?'active':'')+'" data-action="guide-tab" data-id="md">Markdown (.md)</button>'+
         '<button type="button" class="filter-pill '+(state.guideTab==='json'?'active':'')+'" data-action="guide-tab" data-id="json">JSON (.json)</button>'+
       '</div><div style="display:flex;gap:8px">'+
-        '<button type="button" class="secondary-button" data-action="copy-tpl" style="min-height:36px;font-size:13px">복사하기</button>'+
-        '<button type="button" class="primary-button" data-action="down-tpl" style="min-height:36px;font-size:13px">샘플 다운로드</button>'+
+        '<button type="button" class="secondary-button" data-action="copy-tpl" style="min-height:36px;font-size:13px">복사</button>'+
+        '<button type="button" class="primary-button" data-action="down-tpl" style="min-height:36px;font-size:13px">양식 다운로드</button>'+
       '</div></div>'+
       '<pre class="code-block">'+esc(code)+'</pre>'+
     '</div></details>'+
-    '<div class="bottom-actions"><button type="button" class="primary-button" data-action="go" data-id="home">내 파일 올려보기 →</button></div>';
+    '<div class="bottom-actions"><button type="button" class="primary-button" data-action="go" data-id="home">파일 분석으로 이동 →</button></div>';
 }
 
-/* 6. AI 모델 보기 — 쉬운 1줄 설명 + 경량 버전 슬롯 */
+/* 6. AI 모델 목록 — 모델별 용도·버전 선택 */
 const modelGroups=['전체','예측·분류','추세','이상·그룹','문서','사진·음성'];
-const versionPresets=['현업 권장 (경량 · 확인 후 확정 예정)','기본 경량 구성 (시각화 호환 우선)'];
 function modelFiltersHtml(){
   return modelGroups.map(g=>'<button type="button" class="filter-pill '+(state.modelFilter===g?'active':'')+'" data-action="model-filter" data-id="'+g+'">'+g+'</button>').join('');
 }
 function modelGridHtml(){
   const q=state.query.trim().toLowerCase();
-  const list=modelList.filter(m=>(state.modelFilter==='전체'||m.group===state.modelFilter)&&[m.name,m.type,m.easy,m.learning].join(' ').toLowerCase().includes(q));
+  const list=modelList.filter(m=>(state.modelFilter==='전체'||m.group===state.modelFilter)&&[m.name,m.type,m.easy,m.learning,...m.versions].join(' ').toLowerCase().includes(q));
   return list.length?list.map(m=>{
-    const cur=state.modelVersions?.[m.id]||versionPresets[0];
+    const cur=getModelVersion(m.id);
     return '<article class="card model-card"><div class="model-card-top"><h3>'+esc(m.name)+'</h3><span class="tag ai">'+esc(m.type)+'</span></div>'+
       '<p>'+esc(m.easy)+'</p>'+
-      '<div class="ver-row"><span>버전 기준</span><select data-model-ver="'+m.id+'" aria-label="'+esc(m.name)+' 버전 선택">'+
-        versionPresets.map(v=>'<option'+(v===cur?' selected':'')+'>'+esc(v)+'</option>').join('')+
+      '<div class="ver-row"><span>버전 선택</span><select data-model-ver="'+m.id+'" aria-label="'+esc(m.name)+' 버전 선택">'+
+        m.versions.map(v=>'<option'+(v===cur?' selected':'')+'>'+esc(v)+'</option>').join('')+
       '</select></div>'+
-      '<details><summary>학습 방식 보기</summary><p>'+esc(m.learning)+'</p></details></article>';
-  }).join(''):'<p class="quiet-note" style="grid-column:1/-1;margin:20px 0">조건에 맞는 AI가 없어요.</p>';
+      '<details><summary>학습 방식</summary><p>'+esc(m.learning)+'</p></details></article>';
+  }).join(''):'<p class="quiet-note" style="grid-column:1/-1;margin:20px 0">일치하는 모델이 없습니다.</p>';
 }
 function modelsView(){
-  return '<div class="page-head"><div><h1>AI 모델 쉽게 보기</h1><p>이름은 어려워 보여도, 언제 쓰는지 한 줄만 알면 됩니다.</p></div></div>'+
-    '<div class="search-row"><input id="model-search" class="search-input" type="search" placeholder="궁금한 AI나 업무 검색 (예: 요약, 예측, 사진)" value="'+esc(state.query)+'"></div>'+
+  return '<div class="page-head"><div><h1>AI 모델 · 버전 목록</h1><p>업무 유형별 적용 모델과 버전을 확인하고 선택할 수 있습니다.</p></div></div>'+
+    '<div class="search-row"><input id="model-search" class="search-input" type="search" placeholder="모델명, 버전, 업무 검색 (예: XGBoost, v2.1, 요약)" value="'+esc(state.query)+'"></div>'+
     '<div id="model-filters" class="filter-row">'+modelFiltersHtml()+'</div>'+
     '<div id="model-grid" class="model-grid">'+modelGridHtml()+'</div>';
 }
@@ -863,14 +977,14 @@ function statsView(){
 }
 
 function csvPair(d,i,j){
-  if(i===j)return '서로 다른 열을 선택해 주세요.';
+  if(i===j)return '서로 다른 열을 선택하십시오.';
   let n=0,mx=0,my=0,xx=0,yy=0,xy=0;
   for(const r of d.rows){
     const x=csvNumber(r[i]),y=csvNumber(r[j]);
     if(x===null||y===null)continue;
     n++;const dx=x-mx,dy=y-my;mx+=dx/n;my+=dy/n;xx+=dx*(x-mx);yy+=dy*(y-my);xy+=dx*(y-my);
   }
-  if(n<2||!xx||!yy)return '관계를 계산할 숫자 데이터가 부족해요.';
+  if(n<2||!xx||!yy)return '관계를 계산할 숫자 데이터가 부족합니다.';
   const r=Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy)));
   return '상관계수 '+r.toFixed(3)+' ('+(Math.abs(r)>=0.7?'뚜렷한 관계':Math.abs(r)>=0.3?'보통 관계':'약한 관계')+' · '+n+'행 기준)';
 }
@@ -878,8 +992,8 @@ function csvPair(d,i,j){
 /* 파일 파싱 & 다운로드 유틸 */
 function parseCsv(text){
   const rows=[];let row=[],cell='',quoted=false,closed=false;
-  const pushCell=()=>{if(row.length>=100)throw Error('최대 100열까지 미리보기할 수 있어요.');row.push(cell.trim());cell='';closed=false;};
-  const pushRow=()=>{pushCell();if(row.some(Boolean)){if(rows.length&&row.length!==rows[0].length)throw Error('열 개수가 맞지 않는 줄이 있어요.');if(rows.length>50000)throw Error('최대 5만 행까지 미리보기할 수 있어요.');rows.push(row);}row=[];};
+  const pushCell=()=>{if(row.length>=100)throw Error('최대 100열까지 미리보기를 지원합니다.');row.push(cell.trim());cell='';closed=false;};
+  const pushRow=()=>{pushCell();if(row.some(Boolean)){if(rows.length&&row.length!==rows[0].length)throw Error('열 개수가 일치하지 않는 행이 있습니다.');if(rows.length>50000)throw Error('최대 5만 행까지 미리보기를 지원합니다.');rows.push(row);}row=[];};
   for(let i=0;i<text.length;i++){
     const c=text[i];
     if(quoted){if(c!=='"')cell+=c;else if(text[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}
@@ -889,7 +1003,7 @@ function parseCsv(text){
     else cell+=c;
   }
   if(row.length||cell||closed)pushRow();
-  if(rows.length<2)throw Error('첫 줄에 열 이름이 있는 CSV 파일인지 확인해 주세요.');
+  if(rows.length<2)throw Error('첫 행에 열 이름이 포함된 CSV 파일인지 확인하십시오.');
   return rows;
 }
 function toCsv(cols,rows){return '\uFEFF'+[cols,...rows].map(r=>r.map(v=>{const s=String(v??'');return /[",\r\n]/.test(s)?'"'+s.replaceAll('"','""')+'"':s;}).join(',')).join('\r\n');}
@@ -903,7 +1017,7 @@ async function copyText(text,msg){
     if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
     else{const t=document.createElement('textarea');t.value=text;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();}
     toast(msg);
-  }catch{toast('복사에 실패했어요. 저장 버튼을 이용해 주세요.');}
+  }catch{toast('복사에 실패했습니다. 저장 버튼을 사용하십시오.');}
 }
 
 async function readSlice(f,maxBytes=2*1024*1024){
@@ -916,17 +1030,23 @@ async function readSlice(f,maxBytes=2*1024*1024){
 function extractHtmlTable(html){
   try{
     const doc=new DOMParser().parseFromString(html,'text/html');
+    let mergedCells=0;
+    for(const cell of doc.querySelectorAll('th,td')){
+      const cs=Number(cell.getAttribute('colspan')||1),rs=Number(cell.getAttribute('rowspan')||1);
+      if(cs>1||rs>1)mergedCells++;
+    }
+    const text=(doc.body?.textContent||'').replace(/\s+\n/g,'\n').trim();
     for(const t of doc.querySelectorAll('table')){
       const trs=[...t.querySelectorAll('tr')].map(tr=>[...tr.querySelectorAll('th,td')].map(c=>c.textContent.replace(/\s+/g,' ').trim())).filter(r=>r.some(Boolean));
       if(trs.length>=2){
         const n=Math.max(...trs.map(r=>r.length));
         const cols=trs[0].map((c,i)=>c||'열 '+(i+1));while(cols.length<n)cols.push('열 '+(cols.length+1));
         const rows=trs.slice(1).map(r=>{const c=r.slice(0,n);while(c.length<n)c.push('');return c;});
-        return {cols,rows};
+        return {cols,rows,mergedCells,text};
       }
     }
-    return {text:(doc.body?.textContent||'').trim()};
-  }catch{return {text:html};}
+    return {text,mergedCells};
+  }catch{return {text:html,mergedCells:0};}
 }
 
 let readSeq=0;
@@ -934,8 +1054,8 @@ async function acceptFile(f){
   const seq=++readSeq;
   if(!f)return;
   const ext=(f.name.includes('.')?f.name.split('.').pop():'').toLowerCase();
-  if(!supportedExts.includes(ext)){toast('지원하는 파일 형식을 선택해 주세요.');return;}
-  const d={file:f.name,name:f.name,ext,sample:false,rawFile:f,rawText:'',size:formatBytes(f.size),cols:[],rows:[],tasks:[],textPreview:'',textLength:0,htmlTableExtracted:false};
+  if(!supportedExts.includes(ext)){toast('지원하지 않는 파일 형식입니다.');return;}
+  const d={file:f.name,name:f.name,ext,sample:false,rawFile:f,rawText:'',size:formatBytes(f.size),cols:[],rows:[],tasks:[],textPreview:'',textLength:0,htmlTableExtracted:false,parsedInBrowser:false,docInfo:null};
   if(ext==='csv'){
     try{
       const res=await readSlice(f);if(seq!==readSeq)return;
@@ -943,8 +1063,29 @@ async function acceptFile(f){
       if(res.truncated){const i=raw.lastIndexOf('\n');if(i>0)raw=raw.slice(0,i);}
       d.rawText=raw.slice(0,120000);
       const rows=parseCsv(raw);
-      d.cols=rows.shift().map((c,i)=>c||'열 '+(i+1));d.rows=rows;
-    }catch(e){toast(e.message||'CSV를 읽지 못했어요.');return;}
+      d.cols=rows.shift().map((c,i)=>c||'열 '+(i+1));d.rows=rows;d.parsedInBrowser=true;
+    }catch(e){toast(e.message||'CSV 파일을 읽지 못했습니다.');return;}
+  }else if(ext==='xlsx'&&window.EDEngine){
+    try{
+      const buf=await f.arrayBuffer();if(seq!==readSeq)return;
+      const parsed=await window.EDEngine.parseXlsx(buf);if(seq!==readSeq)return;
+      d.cols=parsed.cols;d.rows=parsed.rows;d.parsedInBrowser=true;
+      d.tasks=['classify','predict','forecast','anomaly','cluster'];
+    }catch(e){toast(e.message||'Excel(XLSX) 추출에 실패했습니다.');d.tasks=['classify','predict','forecast','anomaly'];}
+  }else if(ext==='hwpx'&&window.EDEngine){
+    try{
+      const buf=await f.arrayBuffer();if(seq!==readSeq)return;
+      const doc=await window.EDEngine.parseHwpx(buf);if(seq!==readSeq)return;
+      d.rawText=doc.text.slice(0,120000);d.textLength=doc.text.length;d.textPreview=doc.text.slice(0,2000);
+      d.docInfo=doc;d.parsedInBrowser=true;d.tasks=['text'];
+    }catch(e){toast(e.message||'HWPX 본문 추출에 실패했습니다.');d.tasks=['text'];}
+  }else if(ext==='docx'&&window.EDEngine){
+    try{
+      const buf=await f.arrayBuffer();if(seq!==readSeq)return;
+      const doc=await window.EDEngine.parseDocx(buf);if(seq!==readSeq)return;
+      d.rawText=doc.text.slice(0,120000);d.textLength=doc.text.length;d.textPreview=doc.text.slice(0,2000);
+      d.docInfo=doc;d.parsedInBrowser=true;d.tasks=['text'];
+    }catch(e){toast(e.message||'DOCX 본문 추출에 실패했습니다.');d.tasks=['text'];}
   }else if(ext==='json'||ext==='jsonl'){
     try{
       const res=await readSlice(f);if(seq!==readSeq)return;
@@ -954,26 +1095,28 @@ async function acceptFile(f){
       if(Array.isArray(parsed)&&parsed[0]&&typeof parsed[0]==='object'){
         d.cols=[...new Set(parsed.slice(0,30).flatMap(o=>Object.keys(o||{})))].slice(0,40);
         d.rows=parsed.slice(0,2000).map(o=>d.cols.map(k=>o?.[k]==null?'':typeof o[k]==='object'?JSON.stringify(o[k]):String(o[k])));
+        d.parsedInBrowser=true;
       }
-      d.tasks=d.cols.length?['classify','predict','anomaly','text']:['text'];
+      d.tasks=d.cols.length?['classify','predict','anomaly','cluster','text']:['text'];
     }catch{d.tasks=['text'];}
   }else if(ext==='html'||ext==='htm'){
     try{
       const res=await readSlice(f);if(seq!==readSeq)return;
-      d.rawText=res.text.slice(0,120000);
       const ex=extractHtmlTable(res.text);
-      if(ex.cols?.length){d.cols=ex.cols;d.rows=ex.rows;d.htmlTableExtracted=true;d.tasks=['classify','predict','anomaly','text'];}
-      else{d.textLength=(ex.text||'').length;d.textPreview=(ex.text||'').slice(0,2000);d.tasks=['text'];}
+      d.rawText=(ex.text||res.text).slice(0,120000);
+      d.docInfo={mergedCells:ex.mergedCells||0,tables:ex.cols?.length?[[ex.cols,...ex.rows.slice(0,30)]]:[],paragraphs:(ex.text||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean),headings:[]};
+      if(ex.cols?.length){d.cols=ex.cols;d.rows=ex.rows;d.htmlTableExtracted=true;d.parsedInBrowser=true;d.tasks=['classify','predict','anomaly','cluster','text'];}
+      else{d.textLength=(ex.text||'').length;d.textPreview=(ex.text||'').slice(0,2000);d.parsedInBrowser=true;d.tasks=['text'];}
     }catch{d.tasks=['text'];}
   }else if(['md','markdown','txt','xml'].includes(ext)){
-    try{const res=await readSlice(f,512*1024);if(seq!==readSeq)return;d.rawText=res.text.slice(0,120000);d.textLength=res.text.length;d.textPreview=res.text.slice(0,2000);}catch{}
+    try{const res=await readSlice(f,512*1024);if(seq!==readSeq)return;d.rawText=res.text.slice(0,120000);d.textLength=res.text.length;d.textPreview=res.text.slice(0,2000);d.parsedInBrowser=true;}catch{}
     d.tasks=['text'];
   }else if(['xlsx','xls'].includes(ext))d.tasks=['classify','predict','forecast','anomaly'];
   else if(['png','jpg','jpeg','webp'].includes(ext))d.tasks=['image'];
   else if(['wav','mp3','m4a'].includes(ext))d.tasks=['audio'];
   else d.tasks=['text'];
   openDataset(d);
-  toast(d.htmlTableExtracted?'HTML 표를 자동으로 꺼냈어요!':'파일을 불러왔어요.');
+  toast(d.htmlTableExtracted?'HTML 표를 추출했습니다.':d.parsedInBrowser?ext.toUpperCase()+' 파일을 브라우저에서 추출했습니다.':'파일을 불러왔습니다.');
 }
 
 let activeModalBlobUrl=null;
@@ -1042,7 +1185,7 @@ function openSourceModal(){
     bodyEl.innerHTML='<img src="'+activeModalBlobUrl+'" alt="'+esc(d.file)+'">';
   }else if(d.rawFile&&['wav','mp3','m4a'].includes(d.ext)){
     activeModalBlobUrl=URL.createObjectURL(d.rawFile);
-    bodyEl.innerHTML='<div class="empty-source"><p style="margin-bottom:12px">올리신 음성 원본을 바로 재생할 수 있습니다.</p><audio controls src="'+activeModalBlobUrl+'" style="width:100%"></audio></div>';
+    bodyEl.innerHTML='<div class="empty-source"><p style="margin-bottom:12px">업로드한 음성 원본입니다.</p><audio controls src="'+activeModalBlobUrl+'" style="width:100%"></audio></div>';
   }else if(d.cols?.length&&d.rows?.length){
     const limit=Math.min(d.rows.length,200);
     bodyEl.innerHTML='<div class="table-wrap"><table><thead><tr>'+d.cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
@@ -1051,7 +1194,7 @@ function openSourceModal(){
   }else if(d.rawText||d.textPreview){
     bodyEl.innerHTML='<pre>'+esc(d.rawText||d.textPreview)+'</pre>';
   }else{
-    bodyEl.innerHTML='<div class="empty-source"><p><strong>'+esc(d.file)+'</strong> ('+esc((d.ext||'').toUpperCase())+') 파일은 브라우저 내 텍스트 미리보기를 지원하지 않는 형식입니다.</p><p style="margin-top:8px">아래 <strong>원본 파일 열기</strong> 버튼을 누르면 PDF는 새 탭에서 바로 열리고, HWPX·DOCX·PPTX·Excel 파일은 내려받아 연결 프로그램으로 열 수 있습니다.</p></div>';
+    bodyEl.innerHTML='<div class="empty-source"><p><strong>'+esc(d.file)+'</strong> ('+esc((d.ext||'').toUpperCase())+') 파일은 브라우저 내 텍스트 미리보기를 지원하지 않는 형식입니다.</p><p style="margin-top:8px">아래 <strong>원본 파일 열기</strong> 버튼으로 PDF는 새 탭에서 열고, HWPX·DOCX·PPTX·Excel 파일은 내려받아 확인할 수 있습니다.</p></div>';
   }
 
   const leftBtns=[];
@@ -1070,6 +1213,10 @@ function openDataset(d,opts={}){
   const tasks=availableTasks(d);
   state.task=opts.task||d.defaultTask||tasks[0]||'text';
   state.model=opts.model||taskDefs[state.task].models[0];
+  const numCols=window.EDEngine?window.EDEngine.getNumericCols(d):[];
+  state.targetCol=numCols.length?window.EDEngine.pickDefaultTargetCol(d,numCols):null;
+  state.stdTab='md';
+  state.showAllModels=false;
   state.result=Boolean(opts.openResults);
   go(opts.openResults?'results':'setup');
 }
@@ -1077,8 +1224,8 @@ function openDataset(d,opts={}){
 let timer=null;
 function runDemo(){
   if(timer)return;
-  content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>결과를 정리하고 있어요</h2><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
-  timer=setTimeout(()=>{timer=null;state.result=true;go('results');},650);
+  content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>분석 진행 중</h2><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
+  timer=setTimeout(()=>{timer=null;state.result=true;go('results');},350);
 }
 
 function toast(msg){
@@ -1097,7 +1244,16 @@ function render(focus=false){
   if(timer){clearTimeout(timer);timer=null;}
   const p=getPage();
   document.title=pages[p]+' | Easy Data Analysis';
-  document.querySelector('#current-page').textContent=pages[p];
+  const bc=document.querySelector('#breadcrumbs');
+  if(bc){
+    if(p==='setup'||p==='results'||p==='stats'){
+      bc.innerHTML='<a class="crumb-parent" href="#home">파일 분석</a><span class="crumb-sep">›</span><strong id="current-page">'+esc(pages[p])+'</strong>';
+    }else if(p==='cases'||p==='guide'||p==='models'){
+      bc.innerHTML='<span style="color:var(--muted);font-weight:550">Reference</span><span class="crumb-sep">›</span><strong id="current-page">'+esc(pages[p])+'</strong>';
+    }else{
+      bc.innerHTML='<span style="color:var(--muted);font-weight:550">Workspace</span><span class="crumb-sep">›</span><strong id="current-page">'+esc(pages[p])+'</strong>';
+    }
+  }
   document.querySelectorAll('.nav-link').forEach(a=>{
     const active=a.dataset.page===({setup:'home',results:'home',stats:'home'}[p]||p);
     a.classList.toggle('active',active);
@@ -1172,15 +1328,16 @@ function exportChartPng(){
 function exportReport(type){
   const d=state.dataset;if(!d)return;
   const rep=buildResultData(d),total=rep.values.reduce((a,b)=>a+b,0)||1;
+  const selVer=getModelVersion(rep.m.id);
   const base=(d.name||d.file||'result').replace(/\.[^.]+$/,'').replace(/[^\w가-힣-]+/g,'_');
   if(type==='md'){
-    const text=['# '+rep.title,'','- 사용 AI: '+rep.m.name,'','| 구분 | 수치 | 비중 |','| --- | ---: | ---: |',...rep.labels.map((l,i)=>'| '+l+' | '+rep.values[i].toLocaleString()+rep.unit+' | '+(rep.values[i]/total*100).toFixed(1)+'% |')].join('\n');
+    const text=['# '+rep.title,'','- 적용 모델: '+rep.m.name+' ('+selVer+')','','| 구분 | 수치 | 비중 |','| --- | ---: | ---: |',...rep.labels.map((l,i)=>'| '+l+' | '+rep.values[i].toLocaleString()+rep.unit+' | '+(rep.values[i]/total*100).toFixed(1)+'% |')].join('\n');
     copyText(text,'보고서용 표를 클립보드에 복사했습니다.');
   }else if(type==='csv'){
     downloadFile(base+'_요약.csv',toCsv(['구분','수치','단위','비중(%)'],rep.labels.map((l,i)=>[l,rep.values[i],rep.unit,(rep.values[i]/total*100).toFixed(1)])),'text/csv;charset=utf-8');
     toast('요약표 CSV를 저장했습니다.');
   }else{
-    downloadFile(base+'_결과.json',JSON.stringify({title:rep.title,file:d.file,model:rep.m.name,version:state.modelVersions?.[rep.m.id]||versionPresets[0],items:rep.labels.map((l,i)=>({label:l,value:rep.values[i],unit:rep.unit,share_pct:Number((rep.values[i]/total*100).toFixed(1))}))},null,2),'application/json;charset=utf-8');
+    downloadFile(base+'_결과.json',JSON.stringify({title:rep.title,file:d.file,model:rep.m.name,version:selVer,computed_in_browser:Boolean(rep.isReal),items:rep.labels.map((l,i)=>({label:l,value:rep.values[i],unit:rep.unit,share_pct:Number((rep.values[i]/total*100).toFixed(1))}))},null,2),'application/json;charset=utf-8');
     toast('데이터 레이크용 JSON을 저장했습니다.');
   }
 }
@@ -1191,10 +1348,13 @@ document.addEventListener('click',e=>{
   switch(a){
     case 'choose-file':document.querySelector('#local-file')?.click();break;
     case 'sample':{const s=sampleDefs.find(x=>x.id===id);if(s)openDataset({...s});break;}
-    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;go('home');break;
+    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.showAllModels=false;state.targetCol=null;go('home');break;
     case 'go':go(id);break;
-    case 'pick-task':state.task=id;state.model=taskDefs[id].models[0];state.result=false;render();break;
+    case 'pick-task':state.task=id;state.model=taskDefs[id].models[0];state.showAllModels=false;state.result=false;render();break;
+    case 'pick-target-col':state.targetCol=Number(b.dataset.col);state.result=false;render();break;
     case 'pick-model':state.model=id;state.result=false;render();break;
+    case 'toggle-more-models':state.showAllModels=!state.showAllModels;render();break;
+    case 'pick-version':state.modelVersions[state.model]=b.dataset.ver;state.result=false;render();break;
     case 'run-demo':runDemo();break;
     case 'cancel-demo':render(true);break;
     case 'case-filter':state.caseFilter=id;render();break;
@@ -1210,7 +1370,32 @@ document.addEventListener('click',e=>{
     case 'close-source':document.querySelector('#source-dialog')?.close();break;
     case 'guide-tab':state.guideTab=id;render();document.querySelector('.fold-box')?.setAttribute('open','');break;
     case 'copy-tpl':copyText(templates[state.guideTab]||templates.md,'표준 양식을 복사했습니다.');break;
-    case 'down-tpl':downloadFile(state.guideTab==='json'?'표준양식.json':'표준양식.md',templates[state.guideTab]||templates.md,'text/plain;charset=utf-8');toast('샘플 파일을 저장했습니다.');break;
+    case 'down-tpl':downloadFile(state.guideTab==='json'?'표준양식.json':'표준양식.md',templates[state.guideTab]||templates.md,'text/plain;charset=utf-8');toast('표준 양식 파일을 저장했습니다.');break;
+    case 'std-tab':state.stdTab=id;render();break;
+    case 'copy-std-doc':{
+      const rep=state.dataset?buildResultData(state.dataset):null;
+      const txt=state.stdTab==='json'?rep?.standardJson:rep?.standardMd;
+      if(txt)copyText(txt,'표준 변환 결과를 복사했습니다.');
+      break;
+    }
+    case 'down-std-md':{
+      const rep=state.dataset?buildResultData(state.dataset):null;
+      if(rep?.standardMd){
+        const base=(state.dataset.file||'document').replace(/\.[^.]+$/,'').replace(/[^\w가-힣-]+/g,'_');
+        downloadFile(base+'_표준.md',rep.standardMd,'text/markdown;charset=utf-8');
+        toast('표준 Markdown(.md)을 저장했습니다.');
+      }
+      break;
+    }
+    case 'down-std-json':{
+      const rep=state.dataset?buildResultData(state.dataset):null;
+      if(rep?.standardJson){
+        const base=(state.dataset.file||'document').replace(/\.[^.]+$/,'').replace(/[^\w가-힣-]+/g,'_');
+        downloadFile(base+'_표준.json',rep.standardJson,'application/json;charset=utf-8');
+        toast('표준 JSON(.json)을 저장했습니다.');
+      }
+      break;
+    }
     case 'model-filter':state.modelFilter=id;refreshModels();break;
     case 'export-html-csv':if(state.dataset?.htmlTableExtracted){downloadFile((state.dataset.file||'table').replace(/\.[^.]+$/,'')+'.csv',toCsv(state.dataset.cols,state.dataset.rows),'text/csv;charset=utf-8');toast('CSV로 저장했습니다.');}break;
     case 'export-png':exportChartPng();break;
@@ -1225,7 +1410,10 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
   if(e.target.dataset.modelVer){
     state.modelVersions[e.target.dataset.modelVer]=e.target.value;
-    toast('선택한 버전 기준을 반영했습니다.');
+    toast('모델 버전을 변경했습니다.');
+  }else if(e.target.dataset.targetCol){
+    state.targetCol=Number(e.target.value);
+    state.result=false;
   }
 });
 document.addEventListener('input',e=>{
