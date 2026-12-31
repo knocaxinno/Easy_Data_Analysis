@@ -383,15 +383,15 @@ const publicCases = [
 ];
 
 const taskDefs = {
-  comprehensive:{label:'전체 종합 분석',sub:'전체 열 기반 상관·그룹·이상치·영향 요인 일괄 분석',models:['auto','lightgbm','xgb','rf']},
-  classify:{label:'범주 · 등급 분류',sub:'전체 열 기준 유형·상태·등급 자동 분류',models:['auto','lightgbm','xgb','rf']},
-  forecast:{label:'시계열 추세 예측',sub:'과거 흐름 기반 다음 기간 수치 전망',models:['auto','arima','chronos']},
-  anomaly:{label:'이상치 탐지',sub:'다변량 기준 특이 기록 자동 포착',models:['auto','isolation','kmeans']},
-  predict:{label:'목표 수치 예측',sub:'전체 열 반영 목표 수치·영향 요인 분석',models:['auto','lightgbm','xgb','rf','linear']},
-  cluster:{label:'유사 군집 분류',sub:'특성이 비슷한 항목 자동 그룹화',models:['auto','kmeans']},
-  text:{label:'문서 구조화 · 요약',sub:'HWPX·DOCX·PDF 표준 MD·JSON 변환',models:['bert','bart']},
-  image:{label:'이미지 상태 판별',sub:'정상·확인 필요 이미지 분류',models:['yolo','vit']},
-  audio:{label:'음성 텍스트 변환',sub:'녹음 파일 텍스트 정리',models:['whisper']}
+  comprehensive:{label:'전체 한눈에 보기',sub:'핵심 패턴·특이점·요약을 한 번에 정리',models:['auto','lightgbm','xgb','rf']},
+  classify:{label:'등급 · 유형 나누기',sub:'데이터를 기준별 그룹이나 등급으로 분류',models:['auto','lightgbm','xgb','rf']},
+  forecast:{label:'앞으로의 흐름 예측',sub:'과거 추세를 바탕으로 다음 기간 전망',models:['auto','arima','chronos']},
+  anomaly:{label:'이상한 값 찾기',sub:'평소와 크게 다른 특이 항목 골라내기',models:['auto','isolation','kmeans']},
+  predict:{label:'값 예측 · 원인 찾기',sub:'원하는 수치 예측과 핵심 영향 요인 분석',models:['auto','lightgbm','xgb','rf','linear']},
+  cluster:{label:'비슷한 것끼리 묶기',sub:'성격이 비슷한 항목을 자동으로 그룹화',models:['auto','kmeans']},
+  text:{label:'문서 정리 · 요약',sub:'문서 핵심 요약과 표·Q&A 자동 정리',models:['bert','bart']},
+  image:{label:'사진 확인 · 분류',sub:'정상·확인 필요 사진 자동 구분',models:['yolo','vit']},
+  audio:{label:'음성 회의록 정리',sub:'녹음 파일의 대화 내용 텍스트 정리',models:['whisper']}
 };
 
 const templates = {
@@ -456,6 +456,7 @@ let state = {
   targetCol:null,
   prompt:'',
   refinedPrompt:'',
+  refinedTechSpec:'',
   refinedMode:'',
   refinedReplacements:[],
   promptChat:[],
@@ -563,19 +564,14 @@ function stepsBar(step){
   }).join('')+'</div>';
 }
 
-/* 1. 첫 화면 — FabriX 스타일 업로드 & 샘플 런치패드 */
+/* 1. 첫 화면 — FabriX 스타일 파일 업로드 */
 function homeView(){
   const resume=state.dataset
     ? '<div class="resume-strip"><strong>선택된 파일: '+esc(state.dataset.name||state.dataset.file)+'</strong><div class="actions"><button type="button" class="primary-button" style="min-height:34px;padding:6px 14px;font-size:13px" data-action="go" data-id="'+(state.result?'results':'setup')+'">이어서 보기</button><button type="button" class="text-button" data-action="clear-data">초기화</button></div></div>'
     : '';
-  const sampleSub={
-    maintenance:'가동시간·정비횟수 기반 우선 점검 대상 분류',
-    volume:'36개월 이력 기반 선형 추세 예측 및 비교',
-    operation:'온도·압력·전력 계측 이상 패턴 탐지'
-  };
   return stepsBar('home')+
     '<div class="hero-home">'+
-      '<div class="page-head"><div><h1>데이터 분석 · 문서 구조화</h1><p>분석할 파일을 업로드하거나 아래 샘플 데이터를 선택하십시오.</p></div></div>'+
+      '<div class="page-head"><div><h1>데이터 분석 · 문서 구조화</h1><p>분석할 파일을 업로드하십시오.</p></div></div>'+
       resume+
       '<div id="dropzone" class="dropzone">'+
         '<div class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg></div>'+
@@ -584,13 +580,6 @@ function homeView(){
         '<button type="button" class="primary-button big" data-action="choose-file">파일 선택</button>'+
         '<input type="file" id="local-file" class="file-input" multiple accept="'+supportedExts.map(e=>'.'+e).join(',')+'" aria-label="파일 선택" tabindex="-1">'+
       '</div>'+
-      '<div class="quick-samples"><p class="section-label">샘플 데이터로 바로 실행</p><div class="sample-cards">'+
-        sampleDefs.map(s=>'<button type="button" class="sample-card" data-action="sample" data-id="'+s.id+'">'+
-          '<span class="tile-icon" aria-hidden="true">'+(taskIcons[s.defaultTask]||taskIcons.classify)+'</span>'+
-          '<strong>'+esc(s.chip)+'</strong>'+
-          '<small>'+esc(sampleSub[s.id]||s.file)+'</small>'+
-        '</button>').join('')+
-      '</div></div>'+
       '<div class="guide-link-strip">'+
         '<span>공개 데이터 전용 · 다중 표 파일 자동 병합 지원 (최대 15MB · 표 15,000행 학습)</span>'+
         '<button type="button" class="text-button" data-action="go" data-id="guide">시연 한계 · 전처리 가이드 →</button>'+
@@ -664,7 +653,7 @@ function renderPromptChatInner(){
     : '';
   let refinedHtml='';
   if(state.refiningPrompt){
-    refinedHtml='<div class="refined-card"><div class="refined-head"><span class="refined-label">AI 지시문 정제 중...</span></div><div class="refined-status">현재 파일의 열 구조에 맞춰 실행 가능한 분석 문장으로 변환하고 있습니다.</div></div>';
+    refinedHtml='<div class="refined-card"><div class="refined-head"><span class="refined-label">AI 요청 다듬는 중...</span></div><div class="refined-status">현재 파일의 내용에 맞춰 알기 쉬운 요청 문장으로 정리하고 있습니다.</div></div>';
   }else if(state.refinedPrompt){
     const diffs=(state.refinedReplacements||[]).filter(r=>r&&r.before&&r.after);
     const diffStrip=diffs.length
@@ -674,8 +663,8 @@ function renderPromptChatInner(){
       : '';
     refinedHtml='<div class="refined-card">'+
       '<div class="refined-head">'+
-        '<span class="refined-label">실제 분석에 적용될 지시문 <span class="refined-mode">'+esc(state.refinedMode||'조건 질의 · Pandas 직접 계산')+'</span></span>'+
-        '<button type="button" class="text-button" data-action="clear-prompt-chat" style="font-size:12px">지시문 초기화</button>'+
+        '<span class="refined-label">실제 분석에 적용될 요청 <span class="refined-mode">'+esc(state.refinedMode||'조건 조회 · 비교')+'</span></span>'+
+        '<button type="button" class="text-button" data-action="clear-prompt-chat" style="font-size:12px">요청 초기화</button>'+
       '</div>'+
       '<div class="refined-text">'+highlightRefinedPrompt(state.refinedPrompt,diffs)+'</div>'+
       diffStrip+
@@ -704,7 +693,7 @@ function setupView(){
     tip='<div class="tip-bar ok"><span>HTML 표 추출 완료 — CSV로 바로 저장하거나 바로 분석할 수 있습니다.</span><button type="button" class="secondary-button" data-action="export-html-csv" style="min-height:32px;padding:5px 12px;font-size:12.5px">CSV 저장</button></div>';
   }else if(backendStatus.online){
     const msg=d.cols?.length
-      ? 'Cloud Run Python 엔진 연결됨 — 자연어 지시문은 읽기 전용 Pandas로 직접 계산하고, 미입력 시 전체 열 경량 ML을 실행합니다.'
+      ? 'Cloud Run Python 엔진 연결됨 — 직접 요청을 입력하면 조건에 맞춰 바로 계산하고, 비워두면 선택한 분석 항목을 실행합니다.'
       : 'Cloud Run Python 문서 엔진 연결됨 — HWPX·DOCX·PDF·TXT를 표준 MD·JSON 구조로 변환합니다.';
     tip='<div class="tip-bar ok"><span>'+esc(msg)+'</span></div>';
   }else if(d.parsedInBrowser){
@@ -761,11 +750,11 @@ function setupView(){
     : '';
   const promptSection=backendStatus.online
     ? '<section class="fabrix-section">'+
-        '<div class="fabrix-sec-head"><h2>분석 지시문 <span style="font-weight:500;color:var(--muted);font-size:13px">(선택 · 입력 후 Enter 또는 AI 다듬기 클릭 시 정제)</span></h2>'+codeBox+'</div>'+
+        '<div class="fabrix-sec-head"><h2>직접 요청</h2>'+codeBox+'</div>'+
         '<div class="prompt-box">'+
           '<div id="prompt-assistant-stage">'+renderPromptChatInner()+'</div>'+
           '<div class="prompt-input-row">'+
-            '<textarea id="prompt-input" class="prompt-textarea" rows="2" placeholder="예: 3년씩 묶어서 유독 튀는 나라들 찾아줘 (Enter로 AI 다듬기 · 비워두면 위 분석 항목 실행)">'+esc(state.prompt)+'</textarea>'+
+            '<textarea id="prompt-input" class="prompt-textarea" rows="2" placeholder="예: 3년씩 묶어서 유독 튀는 나라들 찾아줘 (원하는 조건을 자유롭게 입력)">'+esc(state.prompt)+'</textarea>'+
             '<button type="button" class="secondary-button prompt-send-btn" data-action="refine-prompt">AI 다듬기</button>'+
           '</div>'+
           starterHtml+
@@ -1093,12 +1082,9 @@ function resultsView(){
     return '<tr><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td><td><div class="share-bar"><div class="share-track"><i style="width:'+barW+'%;background:'+barColor+'"></i></div><span class="num" style="min-width:40px">'+(hasNegVal?'':barW+'%')+'</span></div></td></tr>';
   }).join('');
 
-  const topAction='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
-    (rep.clarification?'':'<button type="button" class="primary-button" data-action="open-report">보고서 만들기</button>')+
-    (state.caseRef
-      ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 사례 목록</button>'
-      : '<button type="button" class="secondary-button" data-action="go" data-id="setup">분석 설정 변경</button>')+
-  '</div>';
+  const topAction=state.caseRef
+    ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 사례 목록</button>'
+    : '<button type="button" class="secondary-button" data-action="go" data-id="setup">분석 설정 변경</button>';
 
   const badges=(rep.isQuery?'<span class="tag real">Python 데이터 질의 연산</span>':rep.isCloudMl?'<span class="tag real">Python ML 실제 학습</span>':rep.isReal?'<span class="tag real">브라우저 실제 계산</span>':'')+
     (rep.isCloudMl&&rep.colsTotal>1?'<span class="tag public">전체 '+rep.colsTotal+'개 열 반영</span>':'')+
@@ -1129,6 +1115,7 @@ function resultsView(){
       '<div class="result-side-col">'+
         '<div class="output-table-wrap"><table><thead><tr><th>구분</th><th class="num">수치</th><th>비중</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
         '<div class="export-row">'+
+          '<button type="button" class="primary-button" data-action="open-report">보고서 만들기</button>'+
           '<button type="button" class="secondary-button" data-action="export-png">차트 이미지(PNG)</button>'+
           '<button type="button" class="secondary-button" data-action="export-md">표 복사</button>'+
           '<span class="export-sep" aria-hidden="true"></span>'+
@@ -1327,9 +1314,9 @@ function modelGridHtml(){
     const cur=getModelVersion(m.id);
     return '<article class="card model-card"><div class="model-card-top"><h3>'+esc(m.name)+'</h3><span class="tag ai">'+esc(m.type)+'</span></div>'+
       '<p>'+esc(m.easy)+'</p>'+
-      '<div class="ver-row"><span>버전 선택</span><select data-model-ver="'+m.id+'" aria-label="'+esc(m.name)+' 버전 선택">'+
-        m.versions.map(v=>'<option'+(v===cur?' selected':'')+'>'+esc(v)+'</option>').join('')+
-      '</select></div>'+
+      '<div class="ver-row"><span>버전 선택</span><div class="ver-pills" role="group" aria-label="'+esc(m.name)+' 버전 선택">'+
+        m.versions.map(v=>'<button type="button" class="ver-pill-btn" data-action="pick-catalog-ver" data-model-id="'+m.id+'" data-ver="'+esc(v)+'" aria-pressed="'+(v===cur)+'">'+esc(v)+'</button>').join('')+
+      '</div></div>'+
       '<details><summary>학습 방식</summary><p>'+esc(m.learning)+'</p></details></article>';
   }).join(''):'<p class="quiet-note" style="grid-column:1/-1;margin:20px 0">일치하는 모델이 없습니다.</p>';
 }
@@ -1778,6 +1765,7 @@ function openDataset(d,opts={}){
   state.targetCol=numCols.length?window.EDEngine.pickDefaultTargetCol(d,numCols):null;
   state.prompt='';
   state.refinedPrompt='';
+  state.refinedTechSpec='';
   state.refinedMode='';
   state.refinedReplacements=[];
   state.promptChat=[];
@@ -1806,11 +1794,11 @@ function updatePromptStage(){
   const btn=document.querySelector('[data-action="refine-prompt"]');
   if(btn){
     btn.disabled=Boolean(state.refiningPrompt);
-    btn.textContent=state.refiningPrompt?'정제 중...':'AI 다듬기';
+    btn.textContent=state.refiningPrompt?'다듬는 중...':'AI 다듬기';
   }
   const ta=document.querySelector('#prompt-input');
   if(ta&&state.refinedPrompt&&!ta.value){
-    ta.placeholder='조건을 더 좁히려면 추가 입력 (예: 최근 5년만 · 상위 5개국만)';
+    ta.placeholder='조건을 더 좁히려면 추가 입력 (예: 최근 5년만 · 상위 5개만)';
   }
 }
 
@@ -1819,7 +1807,7 @@ async function submitPromptRefine(rawText,isChatTurn=true){
   const text=(rawText??state.prompt??'').trim();
   const d=state.dataset;
   if(!text||!d||!backendStatus.online){
-    if(!text){state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.refiningPrompt=false;updatePromptStage();}
+    if(!text){state.refinedPrompt='';state.refinedTechSpec='';state.refinedMode='';state.refinedReplacements=[];state.refiningPrompt=false;updatePromptStage();}
     return;
   }
   const userTurns=state.promptChat.filter(m=>m.role==='user');
@@ -1828,7 +1816,7 @@ async function submitPromptRefine(rawText,isChatTurn=true){
     return;
   }
   if(userTurns.length>=5){
-    toast('지시문이 충분히 구체화되었습니다. 결과 보기를 실행하거나 초기화 후 새로 입력하십시오.');
+    toast('요청이 충분히 구체화되었습니다. 결과 보기를 실행하거나 초기화 후 새로 입력하십시오.');
     return;
   }
   const seq=++refineSeq;
@@ -1867,7 +1855,8 @@ async function submitPromptRefine(rawText,isChatTurn=true){
     const data=await res.json();
     if(seq!==refineSeq)return;
     state.refinedPrompt=(data.refined_prompt||text).trim();
-    state.refinedMode=(data.execution_mode||'조건 질의 · Pandas 직접 계산').trim();
+    state.refinedTechSpec=(data.technical_spec||'').trim();
+    state.refinedMode=(data.execution_mode||'조건 조회 · 비교').trim();
     state.refinedReplacements=Array.isArray(data.replacements)?data.replacements:[];
     if(isChatTurn&&data.assistant_reply){
       state.promptChat=[...state.promptChat,{role:'ai',text:data.assistant_reply}].slice(-10);
@@ -1875,7 +1864,8 @@ async function submitPromptRefine(rawText,isChatTurn=true){
   }catch{
     if(seq!==refineSeq)return;
     state.refinedPrompt=text;
-    state.refinedMode='조건 질의 · Pandas 직접 계산';
+    state.refinedTechSpec='';
+    state.refinedMode='조건 조회 · 비교';
     state.refinedReplacements=[];
   }finally{
     if(seq===refineSeq){
@@ -1897,6 +1887,7 @@ function runFollowup(rawQ){
       : q);
   state.queryHistory=[...state.queryHistory,q].slice(-6);
   state.refinedPrompt=combined;
+  state.refinedTechSpec='';
   state.prompt='';
   state.followupInput='';
   runDemo(true);
@@ -1932,7 +1923,7 @@ async function runDemo(isFollowup=false){
   if(!d)return;
   if(!isFollowup){
     const firstQ=(state.refinedPrompt||state.prompt||'').trim();
-    state.queryHistory=firstQ?[firstQ.slice(0,90)]:[];
+    state.queryHistory=firstQ?[firstQ]:[];
   }
   state.apiResult=null;
   state.apiDoc=null;
@@ -1948,10 +1939,13 @@ async function runDemo(isFollowup=false){
   }
 
   const effectivePrompt=(state.refinedPrompt||state.prompt||'').trim();
+  const backendPrompt=(!isFollowup&&effectivePrompt&&state.refinedTechSpec)
+    ? (effectivePrompt+'\n[내부 참고 정보] '+state.refinedTechSpec)
+    : effectivePrompt;
   const statusText=isDoc
     ? 'Python 문서 구조화 엔진 실행 중'
     : (effectivePrompt
-      ? '지시문 기반 Python 데이터 질의 · 분석 실행 중'
+      ? '요청 조건 기반 Python 데이터 분석 실행 중'
       : (state.task==='comprehensive'
         ? '파일 전체 열 다각도 종합 분석 · Gemini 요약 중'
         : 'Python 경량 ML 모델 비교·학습 중'));
@@ -1971,7 +1965,7 @@ async function runDemo(isFollowup=false){
         body:JSON.stringify({
           filename:(d.file||'data.csv').replace(/\.[^.]+$/,'')+'.csv',
           csv_text:csvText,
-          prompt:effectivePrompt,
+          prompt:backendPrompt,
           task:state.task||'comprehensive',
           model:state.model||'auto',
           target_col:targetName,
@@ -1987,7 +1981,7 @@ async function runDemo(isFollowup=false){
       }
       const fd=new FormData();
       fd.append('file',upload.blob,upload.filename);
-      fd.append('prompt',effectivePrompt);
+      fd.append('prompt',backendPrompt);
       fd.append('access_code',state.accessCode||'');
       let endpoint='/api/analyze';
       if(isDoc){
@@ -2189,7 +2183,7 @@ function buildFormalReportHtml(d,rep){
     : ((state.refinedPrompt||state.prompt||'').trim()?[state.refinedPrompt||state.prompt]:[]);
   const querySectionHtml=queryTrace.length
     ? '<div class="info-note"><strong>분석 질의 내용</strong><ol class="q-list">'+queryTrace.map(q=>'<li>'+esc(q)+'</li>').join('')+'</ol></div>'
-    : '<div class="info-note"><strong>분석 기준</strong><p>별도 지시문 없이 선택한 분석 항목('+esc(taskDefs[state.task]?.label||'전체 종합 분석')+') 기준으로 파일 전체 열을 자동 분석했습니다.</p></div>';
+    : '<div class="info-note"><strong>분석 기준</strong><p>별도 요청 없이 선택한 분석 항목('+esc(taskDefs[state.task]?.label||'전체 한눈에 보기')+') 기준으로 파일 전체 열을 자동 분석했습니다.</p></div>';
 
   const noticeHtml=rep.notice
     ? '<div class="warn-note"><strong>추론 · 전처리 참고</strong> '+esc(rep.notice)+'</div>'
@@ -2345,7 +2339,7 @@ document.addEventListener('click',e=>{
   switch(a){
     case 'choose-file':document.querySelector('#local-file')?.click();break;
     case 'sample':{const s=sampleDefs.find(x=>x.id===id);if(s)openDataset({...s});break;}
-    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.apiResult=null;state.apiDoc=null;state.prompt='';state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;state.followupInput='';state.queryHistory=[];state.showAllModels=false;state.targetCol=null;go('home');break;
+    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.apiResult=null;state.apiDoc=null;state.prompt='';state.refinedPrompt='';state.refinedTechSpec='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;state.followupInput='';state.queryHistory=[];state.showAllModels=false;state.targetCol=null;go('home');break;
     case 'open-report':openFormalReport();break;
     case 'go':go(id);break;
     case 'help-go-guide':document.querySelector('#help-dialog')?.close();go('guide');break;
@@ -2354,6 +2348,7 @@ document.addEventListener('click',e=>{
     case 'pick-model':state.model=id;state.result=false;state.apiResult=null;render();break;
     case 'toggle-more-models':state.showAllModels=!state.showAllModels;render();break;
     case 'pick-version':state.modelVersions[state.model]=b.dataset.ver;state.result=false;render();break;
+    case 'pick-catalog-ver':state.modelVersions[b.dataset.modelId]=b.dataset.ver;refreshModels();toast('모델 버전을 변경했습니다.');break;
     case 'use-prompt-chip':{
       const txt=b.dataset.text||'';
       if(txt)submitPromptRefine(txt,true);
@@ -2363,7 +2358,7 @@ document.addEventListener('click',e=>{
     case 'run-followup':runFollowup();break;
     case 'clear-prompt-chat':{
       refineSeq++;
-      state.prompt='';state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;
+      state.prompt='';state.refinedPrompt='';state.refinedTechSpec='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;
       const ta=document.querySelector('#prompt-input');if(ta)ta.value='';
       updatePromptStage();
       break;

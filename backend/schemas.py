@@ -160,6 +160,7 @@ class PromptReplacement(BaseModel):
 class PromptRefineResponse(BaseModel):
     assistant_reply: str
     refined_prompt: str
+    technical_spec: str = ""
     replacements: list[PromptReplacement] = Field(default_factory=list)
     execution_mode: str = "조건 질의 · Pandas 직접 계산"
     used_llm: bool = True

@@ -275,9 +275,12 @@ def plan_from_prompt(prompt: str, profile: dict[str, Any], fallback_plan: Analys
         "   - task='comprehensive': 구체적 조건 없이 '전체적으로 요약/종합 분석해줘'라고만 한 경우.\n"
         "2) 열 이름은 반드시 제공된 all_column_names 목록에 존재하는 정확한 문자열만 사용하십시오.\n"
         "3) [적극적 단어·의미 추론] 사용자가 일상어·유사어('제품군'↔'유종'/'품목', '판매수/매출'↔'소비현황'/'수출액', '지역/국가'↔열 이름으로 펼쳐진 서울·일본·미국 등)를 쓰면 실제 열·구조로 적극 추론하십시오.\n"
-        "4) [임의 중단 금지] 요청 개념이 파일에 정확히 없어도 status='clarify'로 중단하지 말고 가장 가까운 기준(task='query' 또는 'comprehensive')으로 status='ready' 계획을 세우고, inference_note에 실제 수행할 대체 기준만 사실대로 1문장으로 적으십시오.\n"
-        "5) status='clarify'는 파일이 비어 있거나 분석 가능한 데이터가 전혀 없는 경우에만 사용하십시오.\n"
-        "6) 사용자가 모델을 지정하지 않으면 analysis.model='auto', feature_columns=[]로 두십시오."
+        "4) [임의 중단 금지] 요청 개념이 파일에 정확히 없어도 status='clarify'로 중단하지 말고 가장 가까운 기준(task='query' 또는 'comprehensive')으로 status='ready' 계획을 세우십시오.\n"
+        "5) [inference_note 규칙 — 중요] 사용자의 요청을 정상적으로 이해해 수행할 수 있다면 inference_note는 반드시 null로 비워두십시오. "
+        "파일에 없는 개념을 다른 기준으로 '대체'한 경우에만 일반 사무직이 이해할 수 있는 짧은 자연어 1문장(예: '파일에 제품군 항목이 없어 국가별 수출량 기준으로 대신 분석했습니다.')으로 적으십시오. "
+        "'(열 2)', '헤더', '필터링', '내림차순', '행' 같은 개발자·코드 용어는 절대 쓰지 마십시오.\n"
+        "6) status='clarify'는 파일이 비어 있거나 분석 가능한 데이터가 전혀 없는 경우에만 사용하십시오.\n"
+        "7) 사용자가 모델을 지정하지 않으면 analysis.model='auto', feature_columns=[]로 두십시오."
     )
     compact = _trim_profile_for_llm(profile, prompt)
     user_payload = {
@@ -303,6 +306,13 @@ def plan_from_prompt(prompt: str, profile: dict[str, Any], fallback_plan: Analys
         if _should_force_query(prompt, plan.analysis.task):
             plan.analysis.task = "query"
             plan.status = "ready"
+
+        # Strip overly technical jargon from inference_note if model accidentally emitted column-index specs
+        if plan.inference_note:
+            import re as _re
+            txt_note = plan.inference_note.strip()
+            if _re.search(r"\(열\s*\d+\)|열\s*\d+|\d+번째\s*행|필터링|내림차순|오름차순|헤더|쿼리|\[내부\s*참고|키워드\s*매칭|세로형|Pandas", txt_note, _re.I):
+                plan.inference_note = None
 
         # Fuzzy server-side column verification against actual DataFrame headers
         auto_notes: list[str] = []
@@ -331,7 +341,7 @@ def plan_from_prompt(prompt: str, profile: dict[str, Any], fallback_plan: Analys
                 plan.analysis.target_column = None
                 if plan.analysis.task != "query":
                     plan.analysis.task = "comprehensive"
-                    auto_notes.append(f"'{orig_t}' 열이 없어 전체 열 종합 분석으로 대체")
+                    auto_notes.append(f"'{orig_t}' 항목이 없어 전체 종합 분석으로 대신 진행했습니다.")
                 plan.status = "ready"
 
         if plan.analysis.feature_columns:
@@ -352,8 +362,8 @@ def plan_from_prompt(prompt: str, profile: dict[str, Any], fallback_plan: Analys
                     res_grp.append(rg)
             plan.analysis.group_by = res_grp
 
-        if auto_notes:
-            note_add = "자동 열 매칭 적용: " + ", ".join(auto_notes)
+        if auto_notes and plan.analysis.task != "query":
+            note_add = "항목 자동 연결: " + ", ".join(auto_notes)
             plan.inference_note = f"{plan.inference_note} ({note_add})" if plan.inference_note else note_add
 
         return plan, True, ""
@@ -439,22 +449,24 @@ def refine_user_prompt(
     user_input: str,
     history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Translate casual Korean user text into a precise, data-grounded analysis prompt."""
+    """Translate casual Korean user text into a clean human-readable prompt + hidden technical spec."""
     clean_input = (user_input or "").strip()[:500]
     if not clean_input:
         return {
             "assistant_reply": "원하시는 분석 내용을 편하게 입력해 주십시오.",
             "refined_prompt": "",
+            "technical_spec": "",
             "replacements": [],
             "execution_mode": "대기",
             "used_llm": False,
         }
     if not is_llm_available():
         return {
-            "assistant_reply": "입력하신 내용을 그대로 분석 지시문으로 적용합니다.",
+            "assistant_reply": "입력하신 내용을 그대로 반영했습니다.",
             "refined_prompt": clean_input,
+            "technical_spec": "",
             "replacements": [],
-            "execution_mode": "조건 질의 · Pandas 직접 계산",
+            "execution_mode": "조건 조회 · 비교",
             "used_llm": False,
         }
 
@@ -479,17 +491,22 @@ def refine_user_prompt(
     from backend.schemas import PromptRefineResponse
 
     sys_msg = (
-        "당신은 공공기관 데이터 분석 지시문 정제 어시스턴트입니다. "
-        "사용자가 일상어로 대충 적은 분석 요청을 현재 업로드된 파일의 실제 열 이름과 표 구조(가로형 연도×국가/지역 표인지, 세로형 표인지)에 맞춰 "
-        "AI 분석 엔진이 오해 없이 정확히 실행할 수 있는 명확한 한국어 분석 지시문으로 번역·정제하십시오.\n"
-        "규칙:\n"
-        "1) assistant_reply: 사용자가 의도한 바를 파일의 실제 열 구조에 맞춰 어떻게 구체화했는지 정중하고 간결한 한국어 1~2문장으로 답하십시오(칭찬·아첨·감탄 금지).\n"
-        "2) refined_prompt: 실제 분석 엔진에 넘길 구체적 지시문 1~2문장. 반드시 ① 기준 열(연도 등), ② 비교 대상(국가명·지역명·실제 열), ③ 계산 조건(예: 3년 단위 묶음, 평균 대비 -30% 이하, z-score/증감률 상위), ④ 출력 형태(구체적 국가명/지역명과 편차% 표·차트)를 명시하십시오.\n"
-        "3) replacements: 사용자가 쓴 원래 표현(before)이 어떤 정제 표현(after)으로 바뀌었는지 핵심 2~4쌍을 추출하십시오.\n"
-        "   - 예: {\"before\": \"3년씩 묶어서\", \"after\": \"연도 열을 3년 단위 구간으로 집계\"}, {\"before\": \"튀는 나라\", \"after\": \"국가별 평균 대비 편차 상위 국가명\"}\n"
-        "   - 중요: 각 항목의 `after` 문자열은 반드시 `refined_prompt` 안에 **토씨 하나 틀리지 않고 그대로 포함**되어 있어야 화면에서 하이라이트됩니다.\n"
-        "4) execution_mode: 조건 조회·비교·집계·특이 항목 찾기는 '조건 질의 · Pandas 직접 계산', 미래 시계열 예측·ML 모델 비교는 '경량 ML 예측·분류'로 적으십시오.\n"
-        "5) history에 이전 대화와 정제 지시문이 있으면, 새 입력을 후속 수정 요청(예: '상위 5개만', '최근 10년만')으로 반영해 refined_prompt와 replacements를 업데이트하십시오."
+        "당신은 공공기관 실무자의 요청 문장을 이해하기 쉽게 다듬어 주는 도우미입니다. "
+        "사용자가 대충 적은 요청을 보고, **일반 사무직이 읽었을 때 자연스럽고 깔끔하게 정돈된 한국어 문장(`refined_prompt`)**과 "
+        "**내부 분석 엔진만 참고할 기술 명세(`technical_spec`)**를 분리해서 작성하십시오.\n"
+        "엄수 규칙:\n"
+        "1) assistant_reply (화면 노출): 어떤 기준으로 요청을 다듬었는지 정중하고 쉬운 한국어 1문장으로 답하십시오. "
+        "절대 '3번째 행', '헤더', '(열 2)', '세로형 표', '필터링', '내림차순' 같은 개발자·데이터베이스 용어를 쓰지 마십시오.\n"
+        "2) refined_prompt (화면·보고서 노출 — 가장 중요!): 일반인이 읽고 바로 고개를 끄덕일 수 있는 깔끔하고 구체적인 한국어 1~2문장으로 작성하십시오.\n"
+        "   - 좋은 예: '전체 과제 중 비축과 관련된 분석 항목만 추려내고, 우선등급과 종합점수가 높은 순으로 정리해 보여줍니다.'\n"
+        "   - 나쁜 예(절대 금지): '3번째 행을 열 헤더로 인식한 뒤, 대분류(열 2), 중분류(열 3) 중 비축 키워드가 포함된 행만 필터링하여 종합점수 내림차순 정렬하십시오.'\n"
+        "   - 금지 표현: `(열 N)`, `N번째 행`, `헤더`, `필터링`, `내림차순/오름차순`, `키워드 매칭`, `Pandas`, `쿼리`, `z-score` 등 기술·코드식 표현 전부 금지!\n"
+        "3) technical_spec (화면 비노출 · 내부 엔진 전용): 실제 분석 엔진이 정확히 계산할 수 있도록 필요한 열 이름, 헤더 위치, 정렬 기준 등을 간결하게 적어 두십시오.\n"
+        "4) replacements (화면 하이라이트): 사용자가 쓴 일상 표현(`before`)이 `refined_prompt` 속 자연스러운 표현(`after`)으로 어떻게 다듬어졌는지 **짧고 간결한 2~3쌍만** 추출하십시오.\n"
+        "   - 각 `after`는 최대 24자 이내의 짧은 구절이어야 하며, `refined_prompt` 안에 토씨 하나 틀리지 않고 그대로 포함되어야 합니다.\n"
+        "   - 예: {\"before\": \"비축 관련\", \"after\": \"비축과 관련된 분석 항목\"}, {\"before\": \"추려줘\", \"after\": \"종합점수가 높은 순으로 정리\"}\n"
+        "5) execution_mode: 일반 조회·비교·추출은 '조건 조회 · 비교', 예측·분류 모델은 '예측 · 분류 모델'로 적으십시오.\n"
+        "6) history에 이전 대화가 있으면 후속 수정 요청을 반영해 refined_prompt, technical_spec, replacements를 갱신하십시오."
     )
     payload = {
         "filename": filename[:120],
@@ -513,22 +530,23 @@ def refine_user_prompt(
                 "response_mime_type": "application/json",
                 "response_schema": PromptRefineResponse,
                 "temperature": 0.15,
-                "max_output_tokens": 700,
+                "max_output_tokens": 800,
             },
             limit_thinking=True,
         )
         parsed = PromptRefineResponse.model_validate_json(resp.text)
         refined = parsed.refined_prompt.strip() or clean_input
         reps = [
-            {"before": r.before.strip()[:60], "after": r.after.strip()[:80]}
-            for r in (parsed.replacements or [])[:5]
-            if r.before.strip() and r.after.strip() and r.after.strip() in refined
+            {"before": r.before.strip()[:40], "after": r.after.strip()[:36]}
+            for r in (parsed.replacements or [])[:3]
+            if r.before.strip() and r.after.strip() and len(r.after.strip()) <= 36 and r.after.strip() in refined
         ]
         out = {
             "assistant_reply": parsed.assistant_reply.strip(),
             "refined_prompt": refined,
+            "technical_spec": (parsed.technical_spec or "").strip()[:500],
             "replacements": reps,
-            "execution_mode": parsed.execution_mode.strip() or "조건 질의 · Pandas 직접 계산",
+            "execution_mode": parsed.execution_mode.strip() or "조건 조회 · 비교",
             "used_llm": True,
         }
         with _lock:
@@ -538,10 +556,11 @@ def refine_user_prompt(
         return out
     except Exception:
         return {
-            "assistant_reply": "자동 정제 호출에 실패해 입력하신 문장을 그대로 유지했습니다.",
+            "assistant_reply": "입력하신 요청을 그대로 적용했습니다.",
             "refined_prompt": clean_input,
+            "technical_spec": "",
             "replacements": [],
-            "execution_mode": "조건 질의 · Pandas 직접 계산",
+            "execution_mode": "조건 조회 · 비교",
             "used_llm": False,
         }
 
@@ -552,8 +571,9 @@ def summarize_analysis_result(prompt: str, result: AnalysisResult) -> tuple[str,
     task = result.executed_plan.analysis.task
     is_comp = task == "comprehensive"
     is_query = task == "query"
+    clean_prompt = (prompt or "").split("\n[내부 참고 정보]", 1)[0].strip()
     payload = {
-        "user_prompt": prompt[:500] or "(지시문 없음 · 파일 전체 종합 자동 분석)",
+        "user_prompt": clean_prompt[:500] or "(지시문 없음 · 파일 전체 종합 자동 분석)",
         "selected_model": result.selected_model,
         "selected_model_reason": result.selected_model_reason,
         "draft_summary": result.report_summary if is_query else "",
