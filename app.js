@@ -632,9 +632,10 @@ function setupView(){
 
   let previewBody='';
   if(d.cols?.length){
-    previewBody='<div class="table-wrap"><table><thead><tr>'+d.cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
-      d.rows.slice(0,5).map(r=>'<tr>'+d.cols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
-    '</tbody></table></div>'+(isTabularCalculable(d)?'<div style="margin-top:12px"><button type="button" class="secondary-button" data-action="run-csv" style="min-height:34px;font-size:13px">기초 통계 계산</button></div>':'');
+    const pCols=d.cols.slice(0,30);
+    previewBody='<div class="table-wrap"><table><thead><tr>'+pCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+      d.rows.slice(0,5).map(r=>'<tr>'+pCols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table></div>'+(d.cols.length>30?'<p class="snapshot-meta" style="margin-top:8px">전체 '+d.cols.length+'열 중 앞 30열만 미리보기로 표시했습니다. (분석 시 전체 열 반영)</p>':'')+(isTabularCalculable(d)?'<div style="margin-top:12px"><button type="button" class="secondary-button" data-action="run-csv" style="min-height:34px;font-size:13px">기초 통계 계산</button></div>':'');
   }else if(d.textPreview){
     previewBody='<pre class="text-preview">'+esc(d.textPreview)+'</pre>';
   }
@@ -1243,19 +1244,32 @@ function csvPair(d,i,j){
 }
 
 /* 파일 파싱 & 다운로드 유틸 */
-function parseCsv(text){
+function parseCsv(text,maxRows=15001,maxCols=1000){
   const rows=[];let row=[],cell='',quoted=false,closed=false;
-  const pushCell=()=>{if(row.length>=100)throw Error('최대 100열까지 미리보기를 지원합니다.');row.push(cell.trim());cell='';closed=false;};
-  const pushRow=()=>{pushCell();if(row.some(Boolean)){if(rows.length&&row.length!==rows[0].length)throw Error('열 개수가 일치하지 않는 행이 있습니다.');if(rows.length>50000)throw Error('최대 5만 행까지 미리보기를 지원합니다.');rows.push(row);}row=[];};
+  const pushCell=()=>{if(row.length<maxCols)row.push(cell.trim());cell='';closed=false;};
+  const pushRow=()=>{
+    pushCell();
+    if(row.some(Boolean)){
+      if(!rows.length){
+        rows.push(row);
+      }else if(rows.length<maxRows){
+        const w=rows[0].length;
+        if(row.length<w){while(row.length<w)row.push('');}
+        else if(row.length>w){row.length=w;}
+        rows.push(row);
+      }
+    }
+    row=[];
+  };
   for(let i=0;i<text.length;i++){
     const c=text[i];
     if(quoted){if(c!=='"')cell+=c;else if(text[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}
     else if(c===',')pushCell();
-    else if(c==='\r'||c==='\n'){if(c==='\r'&&text[i+1]==='\n')i++;pushRow();}
+    else if(c==='\r'||c==='\n'){if(c==='\r'&&text[i+1]==='\n')i++;pushRow();if(rows.length>=maxRows)break;}
     else if(c==='"'&&!cell&&!closed)quoted=true;
     else cell+=c;
   }
-  if(row.length||cell||closed)pushRow();
+  if((row.length||cell||closed)&&rows.length<maxRows)pushRow();
   if(rows.length<2)throw Error('첫 행에 열 이름이 포함된 CSV 파일인지 확인하십시오.');
   return rows;
 }
@@ -1321,7 +1335,10 @@ async function acceptFile(f){
       d.rawText=raw.slice(0,120000);
       const rows=parseCsv(raw);
       d.cols=rows.shift().map((c,i)=>c||'열 '+(i+1));d.rows=rows;d.parsedInBrowser=true;
-    }catch(e){toast(e.message||'CSV 파일을 읽지 못했습니다.');return;}
+    }catch(e){
+      if(backendStatus.online){d.tasks=['comprehensive','classify','predict','forecast','anomaly','cluster'];}
+      else{toast(e.message||'CSV 파일을 읽지 못했습니다.');return;}
+    }
   }else if(ext==='xlsx'&&window.EDEngine){
     try{
       const buf=uploadBlob?await uploadBlob.arrayBuffer():await f.arrayBuffer();if(seq!==readSeq)return;
@@ -1445,9 +1462,13 @@ function openSourceModal(){
     bodyEl.innerHTML='<div class="empty-source"><p style="margin-bottom:12px">업로드한 음성 원본입니다.</p><audio controls src="'+activeModalBlobUrl+'" style="width:100%"></audio></div>';
   }else if(d.cols?.length&&d.rows?.length){
     const limit=Math.min(d.rows.length,200);
-    bodyEl.innerHTML='<div class="table-wrap"><table><thead><tr>'+d.cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
-      d.rows.slice(0,limit).map(r=>'<tr>'+d.cols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
-    '</tbody></table></div>'+(d.rows.length>limit?'<p class="empty-source" style="padding:12px 16px">전체 '+d.rows.length.toLocaleString()+'행 중 상위 '+limit+'행만 표시했습니다.</p>':'');
+    const showCols=d.cols.slice(0,50);
+    const capNote=(d.rows.length>limit||d.cols.length>50)
+      ? '<p class="empty-source" style="padding:12px 16px">전체 '+d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열 중 상위 '+limit+'행 · 앞 '+showCols.length+'열만 미리보기로 표시했습니다.</p>'
+      : '';
+    bodyEl.innerHTML='<div class="table-wrap"><table><thead><tr>'+showCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+      d.rows.slice(0,limit).map(r=>'<tr>'+showCols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table></div>'+capNote;
   }else if(d.rawText||d.textPreview){
     bodyEl.innerHTML='<pre>'+esc(d.rawText||d.textPreview)+'</pre>';
   }else{

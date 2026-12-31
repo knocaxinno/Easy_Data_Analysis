@@ -131,7 +131,7 @@ async function parseXlsx(buf){
       const tMatch=/\bt="([^"]+)"/.exec(attrs);
       const cIdx=rMatch?colRefToIdx(rMatch[1]):fallbackIdx;
       fallbackIdx=cIdx+1;
-      if(body==null||cIdx<0||cIdx>=100)continue;
+      if(body==null||cIdx<0||cIdx>=500)continue;
       const type=tMatch?tMatch[1]:'';
       let val='';
       if(type==='s'){
@@ -152,7 +152,7 @@ async function parseXlsx(buf){
     if(row.some(Boolean))rawRows.push(row);
   }
   if(rawRows.length<2)throw new Error('표 데이터가 2행 이상인 Excel 시트가 필요합니다.');
-  const maxCols=Math.min(100,Math.max(...rawRows.slice(0,50).map(r=>r.length)));
+  const maxCols=Math.min(500,Math.max(...rawRows.slice(0,50).map(r=>r.length)));
   const cols=Array.from({length:maxCols},(_,i)=>rawRows[0][i]||'열 '+(i+1));
   const rows=rawRows.slice(1).map(r=>Array.from({length:maxCols},(_,i)=>r[i]??''));
   return {cols,rows};
