@@ -460,6 +460,8 @@ let state = {
   refinedReplacements:[],
   promptChat:[],
   refiningPrompt:false,
+  followupInput:'',
+  queryHistory:[],
   accessCode:savedAccessCode,
   apiResult:null,
   apiDoc:null,
@@ -759,7 +761,7 @@ function setupView(){
     : '';
   const promptSection=backendStatus.online
     ? '<section class="fabrix-section">'+
-        '<div class="fabrix-sec-head"><h2>분석 지시문 <span style="font-weight:500;color:var(--muted);font-size:13px">(선택 · 편하게 입력하면 AI가 분석 문장으로 실시간 정제)</span></h2>'+codeBox+'</div>'+
+        '<div class="fabrix-sec-head"><h2>분석 지시문 <span style="font-weight:500;color:var(--muted);font-size:13px">(선택 · 입력 후 Enter 또는 AI 다듬기 클릭 시 정제)</span></h2>'+codeBox+'</div>'+
         '<div class="prompt-box">'+
           '<div id="prompt-assistant-stage">'+renderPromptChatInner()+'</div>'+
           '<div class="prompt-input-row">'+
@@ -1091,9 +1093,12 @@ function resultsView(){
     return '<tr><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td><td><div class="share-bar"><div class="share-track"><i style="width:'+barW+'%;background:'+barColor+'"></i></div><span class="num" style="min-width:40px">'+(hasNegVal?'':barW+'%')+'</span></div></td></tr>';
   }).join('');
 
-  const topAction=state.caseRef
-    ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 사례 목록</button>'
-    : '<button type="button" class="secondary-button" data-action="go" data-id="setup">분석 설정 변경</button>';
+  const topAction='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
+    (rep.clarification?'':'<button type="button" class="primary-button" data-action="open-report">보고서 만들기</button>')+
+    (state.caseRef
+      ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 사례 목록</button>'
+      : '<button type="button" class="secondary-button" data-action="go" data-id="setup">분석 설정 변경</button>')+
+  '</div>';
 
   const badges=(rep.isQuery?'<span class="tag real">Python 데이터 질의 연산</span>':rep.isCloudMl?'<span class="tag real">Python ML 실제 학습</span>':rep.isReal?'<span class="tag real">브라우저 실제 계산</span>':'')+
     (rep.isCloudMl&&rep.colsTotal>1?'<span class="tag public">전체 '+rep.colsTotal+'개 열 반영</span>':'')+
@@ -1179,11 +1184,27 @@ function resultsView(){
         ? '공개 기관 사례 기반 시연 수치입니다.'
         : '시연용 예시 결과입니다.';
 
+  const canFollowup=backendStatus.online&&!state.caseRef&&Boolean(d.cols?.length);
+  const historyPills=state.queryHistory.length
+    ? '<div class="followup-history"><span class="prompt-chip-label">질의 이력</span>'+state.queryHistory.slice(-4).map((q,i)=>'<span class="followup-pill" title="'+esc(q)+'">'+(i+1)+'. '+esc(q)+'</span>').join('')+'</div>'
+    : '';
+  const followupCard=canFollowup
+    ? '<section class="card followup-card">'+
+        '<div class="followup-head"><h2>추가 질의 <span style="font-weight:500;color:var(--muted);font-size:12.5px">(현재 결과에서 이어서 묻기)</span></h2></div>'+
+        historyPills+
+        '<div class="prompt-input-row">'+
+          '<textarea id="followup-input" class="prompt-textarea" rows="1" placeholder="예: 최근 5년(2021~2025)만 다시 뽑아줘 / 상위 5개 항목만 비교해줘 (Enter로 실행)">'+esc(state.followupInput)+'</textarea>'+
+          '<button type="button" class="primary-button prompt-send-btn" data-action="run-followup">추가 질의</button>'+
+        '</div>'+
+      '</section>'
+    : '';
+
   return stepsBar('results')+
     '<div class="result-head"><div class="result-head-title"><h1>'+esc(rep.title)+'</h1>'+badges+'</div>'+topAction+'</div>'+
     fileBar+
     noticeBar+
     mainCard+
+    followupCard+
     extraChartsHtml+
     extraTablesHtml+
     stdSection+
@@ -1761,6 +1782,8 @@ function openDataset(d,opts={}){
   state.refinedReplacements=[];
   state.promptChat=[];
   state.refiningPrompt=false;
+  state.followupInput='';
+  state.queryHistory=[];
   state.apiResult=null;
   state.apiDoc=null;
   state.stdTab='md';
@@ -1771,28 +1794,46 @@ function openDataset(d,opts={}){
 
 let timer=null;
 let activeAbort=null;
-let refineTimer=null;
 let refineSeq=0;
 
 function updatePromptStage(){
   const stage=document.querySelector('#prompt-assistant-stage');
-  if(!stage)return;
-  stage.innerHTML=renderPromptChatInner();
-  const log=document.querySelector('#prompt-chat-log');
-  if(log)log.scrollTop=log.scrollHeight;
+  if(stage){
+    stage.innerHTML=renderPromptChatInner();
+    const log=document.querySelector('#prompt-chat-log');
+    if(log)log.scrollTop=log.scrollHeight;
+  }
+  const btn=document.querySelector('[data-action="refine-prompt"]');
+  if(btn){
+    btn.disabled=Boolean(state.refiningPrompt);
+    btn.textContent=state.refiningPrompt?'정제 중...':'AI 다듬기';
+  }
+  const ta=document.querySelector('#prompt-input');
+  if(ta&&state.refinedPrompt&&!ta.value){
+    ta.placeholder='조건을 더 좁히려면 추가 입력 (예: 최근 5년만 · 상위 5개국만)';
+  }
 }
 
 async function submitPromptRefine(rawText,isChatTurn=true){
+  if(state.refiningPrompt)return;
   const text=(rawText??state.prompt??'').trim();
   const d=state.dataset;
   if(!text||!d||!backendStatus.online){
     if(!text){state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.refiningPrompt=false;updatePromptStage();}
     return;
   }
-  if(refineTimer){clearTimeout(refineTimer);refineTimer=null;}
+  const userTurns=state.promptChat.filter(m=>m.role==='user');
+  if(userTurns.length&&userTurns[userTurns.length-1].text===text&&state.refinedPrompt){
+    toast('직전과 동일한 입력입니다. 이 상태로 결과 보기를 눌러 실행하십시오.');
+    return;
+  }
+  if(userTurns.length>=5){
+    toast('지시문이 충분히 구체화되었습니다. 결과 보기를 실행하거나 초기화 후 새로 입력하십시오.');
+    return;
+  }
   const seq=++refineSeq;
   if(isChatTurn){
-    state.promptChat=[...state.promptChat,{role:'user',text}].slice(-8);
+    state.promptChat=[...state.promptChat,{role:'user',text}].slice(-10);
     state.prompt='';
     const ta=document.querySelector('#prompt-input');
     if(ta)ta.value='';
@@ -1829,7 +1870,7 @@ async function submitPromptRefine(rawText,isChatTurn=true){
     state.refinedMode=(data.execution_mode||'조건 질의 · Pandas 직접 계산').trim();
     state.refinedReplacements=Array.isArray(data.replacements)?data.replacements:[];
     if(isChatTurn&&data.assistant_reply){
-      state.promptChat=[...state.promptChat,{role:'ai',text:data.assistant_reply}].slice(-8);
+      state.promptChat=[...state.promptChat,{role:'ai',text:data.assistant_reply}].slice(-10);
     }
   }catch{
     if(seq!==refineSeq)return;
@@ -1844,18 +1885,21 @@ async function submitPromptRefine(rawText,isChatTurn=true){
   }
 }
 
-function scheduleLiveRefine(){
-  if(refineTimer){clearTimeout(refineTimer);refineTimer=null;}
-  const txt=(state.prompt||'').trim();
-  if(!txt){
-    if(!state.promptChat.length){state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.refiningPrompt=false;updatePromptStage();}
-    return;
-  }
-  if(!backendStatus.online||txt.length<4)return;
-  refineTimer=setTimeout(()=>{
-    refineTimer=null;
-    submitPromptRefine(state.prompt,false);
-  },1100);
+function runFollowup(rawQ){
+  const q=(rawQ??state.followupInput??'').trim();
+  if(!q){toast('추가 질의 내용을 입력해 주십시오.');return;}
+  const prevBase=(state.refinedPrompt||state.prompt||'').trim();
+  const prevSummary=(state.apiResult?.report_summary||'').trim().slice(0,220);
+  const combined=prevBase
+    ? '[이전 분석 요청] '+prevBase+'\n[추가 질의] '+q+'\n(이전 분석의 기준과 맥락을 유지하면서 추가 질의 조건을 반영해 다시 계산해 주십시오.)'
+    : (prevSummary
+      ? '[직전 분석 요약] '+prevSummary+'\n[추가 질의] '+q
+      : q);
+  state.queryHistory=[...state.queryHistory,q].slice(-6);
+  state.refinedPrompt=combined;
+  state.prompt='';
+  state.followupInput='';
+  runDemo(true);
 }
 
 function buildUploadBlob(d){
@@ -1882,10 +1926,14 @@ async function fetchWithRetry(url,opts){
   }
 }
 
-async function runDemo(){
+async function runDemo(isFollowup=false){
   if(timer||activeAbort)return;
   const d=state.dataset;
   if(!d)return;
+  if(!isFollowup){
+    const firstQ=(state.refinedPrompt||state.prompt||'').trim();
+    state.queryHistory=firstQ?[firstQ.slice(0,90)]:[];
+  }
   state.apiResult=null;
   state.apiDoc=null;
 
@@ -2107,13 +2155,198 @@ function exportReport(type){
   }
 }
 
+function buildFormalReportHtml(d,rep){
+  const now=new Date();
+  const pad=n=>String(n).padStart(2,'0');
+  const dateStr=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate());
+  const dateTimeStr=dateStr+' '+pad(now.getHours())+':'+pad(now.getMinutes());
+  const baseName=(d.name||d.file||'analysis_report').replace(/\.[^.]+$/,'').replace(/[^\w가-힣-]+/g,'_');
+  const dataScale=d.cols?.length
+    ? d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열'+(d.size?' ('+d.size+')':'')
+    : (d.textLength?'약 '+d.textLength.toLocaleString()+'자':'-');
+  const modeLabel=rep.isQuery
+    ? 'Python 조건 질의 연산 (읽기 전용 Pandas)'
+    : rep.isCloudMl
+      ? 'Python 경량 ML 실제 학습 · 검증'
+      : rep.isReal
+        ? '브라우저 내부 계산'
+        : '공공기관 활용 사례 시연';
+  const modelLabel=rep.selectedModelName||rep.m.name;
+  const mainChartSvg=(rep.chartType==='line'||state.task==='forecast')
+    ? svgLineChart(rep.labels,rep.values,rep.unit,rep.forecastFromIdx)
+    : svgBarChart(rep.labels,rep.values,rep.unit);
+
+  const hasNeg=rep.values.some(v=>(Number(v)||0)<0);
+  const sumPos=rep.values.reduce((a,b)=>a+Math.max(0,Number(b)||0),0)||1;
+  const mainRowsHtml=rep.labels.map((l,i)=>{
+    const v=Number(rep.values[i])||0;
+    const share=hasNeg?'-':(Math.max(0,v)/sumPos*100).toFixed(1)+'%';
+    return '<tr><td class="c-idx">'+(i+1)+'</td><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td><td class="num">'+share+'</td></tr>';
+  }).join('');
+
+  const queryTrace=state.queryHistory?.length
+    ? state.queryHistory
+    : ((state.refinedPrompt||state.prompt||'').trim()?[state.refinedPrompt||state.prompt]:[]);
+  const querySectionHtml=queryTrace.length
+    ? '<div class="info-note"><strong>분석 질의 내용</strong><ol class="q-list">'+queryTrace.map(q=>'<li>'+esc(q)+'</li>').join('')+'</ol></div>'
+    : '<div class="info-note"><strong>분석 기준</strong><p>별도 지시문 없이 선택한 분석 항목('+esc(taskDefs[state.task]?.label||'전체 종합 분석')+') 기준으로 파일 전체 열을 자동 분석했습니다.</p></div>';
+
+  const noticeHtml=rep.notice
+    ? '<div class="warn-note"><strong>추론 · 전처리 참고</strong> '+esc(rep.notice)+'</div>'
+    : '';
+
+  const topVal=rep.values.length?Number(rep.values[0]||0).toLocaleString()+rep.unit:'-';
+  const topLabel=rep.labels[0]||'-';
+  const kpiHtml='<div class="kpi-grid">'+
+    '<div class="kpi-box"><small>분석 대상 규모</small><strong>'+esc(d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':(rep.kpi1?.[1]||'-'))+'</strong></div>'+
+    '<div class="kpi-box"><small>적용 엔진 · 모델</small><strong>'+esc(modelLabel)+'</strong></div>'+
+    '<div class="kpi-box"><small>최상위 산출 항목</small><strong>'+esc(String(topLabel).slice(0,18))+'</strong></div>'+
+    '<div class="kpi-box"><small>대표 수치</small><strong>'+esc(topVal)+'</strong></div>'+
+  '</div>';
+
+  const extraChartsBlock=(rep.extraCharts?.length)
+    ? '<div class="sub-charts">'+rep.extraCharts.map((ch,idx)=>{
+        const svg=ch.type==='line'
+          ? svgLineChart(ch.labels||[],ch.values||[],ch.unit||'',ch.forecast_from_idx)
+          : svgBarChart(ch.labels||[],ch.values||[],ch.unit||'');
+        return '<figure class="chart-card"><figcaption>그림 3-'+(idx+2)+'. '+esc(ch.title||'보조 분석 차트')+'</figcaption><div class="svg-wrap">'+svg+'</div></figure>';
+      }).join('')+'</div>'
+    : '';
+
+  let tblSeq=1;
+  const primaryTableBlock='<div class="tbl-block"><h3>표 4-'+(tblSeq++)+'. 핵심 지표 요약 ('+esc(rep.title)+')</h3>'+
+    '<table class="data-tbl"><thead><tr><th style="width:48px">순번</th><th>구분</th><th class="num" style="width:130px">수치</th><th class="num" style="width:90px">비중</th></tr></thead><tbody>'+mainRowsHtml+'</tbody></table></div>';
+
+  const extraTablesList=rep.extraTables?.length
+    ? rep.extraTables
+    : (rep.extraRows?.length&&rep.extraCols?.length?[{title:rep.extraTitle||'상세 계산 내역',columns:rep.extraCols,rows:rep.extraRows}]:[]);
+  const extraTablesBlock=extraTablesList.map(t=>
+    '<div class="tbl-block"><h3>표 4-'+(tblSeq++)+'. '+esc(t.title)+'</h3>'+
+    '<table class="data-tbl"><thead><tr>'+t.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+      t.rows.map(r=>'<tr>'+r.map((cell,i)=>'<td>'+(i===0?'<strong>'+esc(cell)+'</strong>':esc(cell))+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table></div>'
+  ).join('');
+
+  return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>'+esc(rep.title)+' — 분석 결과 보고서</title>'+
+    '<style>'+
+      '@page{size:A4;margin:15mm 16mm 17mm 16mm}'+
+      '*{box-sizing:border-box}'+
+      'body{margin:0;background:#e6ecf4;color:#182230;font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;font-size:10.5pt;line-height:1.6;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
+      '.toolbar{position:sticky;top:0;z-index:20;background:#162b4d;color:#fff;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;box-shadow:0 2px 10px rgba(15,23,42,.18)}'+
+      '.toolbar-left{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700}'+
+      '.toolbar-badge{background:#2580f7;color:#fff;font-size:11px;padding:3px 8px;border-radius:999px}'+
+      '.toolbar-actions{display:flex;gap:8px;flex-wrap:wrap}'+
+      '.tb-btn{border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;border-radius:8px;padding:7px 14px;font-size:12.5px;font-weight:650;cursor:pointer}'+
+      '.tb-btn:hover{background:rgba(255,255,255,.2)}'+
+      '.tb-btn.primary{background:#2580f7;border-color:#2580f7}'+
+      '.tb-btn.primary:hover{background:#1b6fe0}'+
+      '.page{width:210mm;min-height:297mm;margin:22px auto 40px;background:#fff;padding:18mm 18mm 20mm;box-shadow:0 8px 30px rgba(15,23,42,.12);border-radius:4px}'+
+      '.doc-header{border-top:4px solid #1b3c7c;padding-top:14px;margin-bottom:18px;border-bottom:1.5px solid #cbd5e1;padding-bottom:14px}'+
+      '.doc-top-meta{display:flex;justify-content:space-between;align-items:center;font-size:9.5pt;color:#475569;margin-bottom:6px;font-weight:600}'+
+      '.doc-tag{color:#1b3c7c;letter-spacing:.02em}'+
+      'h1{margin:0 0 12px;font-size:19pt;line-height:1.3;color:#0f172a;letter-spacing:-.02em;word-break:keep-all}'+
+      '.meta-tbl{width:100%;border-collapse:collapse;font-size:9.2pt;margin-top:6px}'+
+      '.meta-tbl th{background:#f1f5f9;color:#334155;font-weight:700;padding:6px 10px;border:1px solid #cbd5e1;text-align:left;width:16%}'+
+      '.meta-tbl td{padding:6px 10px;border:1px solid #cbd5e1;color:#0f172a;width:34%;word-break:break-word}'+
+      '.sec{margin-top:18px}'+
+      'h2{font-size:12.5pt;color:#1b3c7c;margin:0 0 10px;padding-bottom:5px;border-bottom:1.5px solid #1b3c7c;display:flex;align-items:center;gap:6px;page-break-after:avoid;break-after:avoid}'+
+      'h3{font-size:10.5pt;color:#1e293b;margin:14px 0 6px;page-break-after:avoid;break-after:avoid}'+
+      '.exec-box{background:#f4f8ff;border:1px solid #c7ddfb;border-left:4px solid #2580f7;border-radius:6px;padding:12px 14px;font-size:10.5pt;line-height:1.68;color:#0f172a;word-break:keep-all}'+
+      '.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px;break-inside:avoid}'+
+      '.kpi-box{border:1px solid #dbe4f0;border-radius:6px;padding:9px 10px;background:#fafcff}'+
+      '.kpi-box small{display:block;font-size:8.3pt;color:#64748b;margin-bottom:3px;font-weight:600}'+
+      '.kpi-box strong{display:block;font-size:10.5pt;color:#0f172a;word-break:keep-all}'+
+      '.info-note{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 14px;font-size:9.8pt}'+
+      '.info-note strong{display:block;color:#1e293b;margin-bottom:4px;font-size:9.5pt}'+
+      '.info-note p{margin:0;color:#334155}'+
+      '.q-list{margin:4px 0 0 18px;padding:0;color:#1e293b}'+
+      '.q-list li{margin:2px 0;white-space:pre-line}'+
+      '.warn-note{margin-top:8px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:8px 12px;font-size:9.2pt;color:#854d0e}'+
+      '.chart-card{margin:0 0 12px;border:1px solid #dbe4f0;border-radius:6px;padding:12px 14px;background:#fff;break-inside:avoid;page-break-inside:avoid}'+
+      '.chart-card figcaption{font-size:9.5pt;font-weight:700;color:#334155;margin-bottom:8px}'+
+      '.svg-wrap svg{width:100%;height:auto;max-height:290px;display:block}'+
+      '.sub-charts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}'+
+      '.tbl-block{margin-bottom:14px}'+
+      '.data-tbl{width:100%;border-collapse:collapse;font-size:9pt;border-top:2px solid #1b3c7c}'+
+      '.data-tbl thead{display:table-header-group}'+
+      '.data-tbl th{background:#f1f5f9;color:#1e293b;font-weight:700;padding:7px 9px;border-bottom:1.5px solid #cbd5e1;border-right:1px solid #e2e8f0;text-align:left}'+
+      '.data-tbl th:last-child,.data-tbl td:last-child{border-right:none}'+
+      '.data-tbl td{padding:6px 9px;border-bottom:1px solid #e2e8f0;border-right:1px solid #eef2f7;vertical-align:top;word-break:keep-all}'+
+      '.data-tbl tbody tr:nth-child(even){background:#f8fafc}'+
+      '.data-tbl tr{break-inside:avoid;page-break-inside:avoid}'+
+      '.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}'+
+      '.c-idx{text-align:center;color:#64748b}'+
+      '.method-list{margin:0;padding-left:18px;font-size:9.5pt;color:#334155;line-height:1.65}'+
+      '.doc-footer{margin-top:24px;padding-top:10px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:8.5pt;color:#64748b}'+
+      '@media print{body{background:#fff}.toolbar{display:none!important}.page{width:auto;min-height:auto;margin:0;padding:0;box-shadow:none;border-radius:0}}'+
+    '</style></head><body>'+
+    '<div class="toolbar no-print">'+
+      '<div class="toolbar-left"><span class="toolbar-badge">A4 보고서</span><span>'+esc(rep.title)+'</span></div>'+
+      '<div class="toolbar-actions">'+
+        '<button type="button" class="tb-btn primary" onclick="window.print()">PDF 저장 / 인쇄</button>'+
+        '<button type="button" class="tb-btn" onclick="exportDoc()">한글·워드(.doc) 저장</button>'+
+        '<button type="button" class="tb-btn" onclick="exportHtml()">HTML 저장</button>'+
+        '<button type="button" class="tb-btn" onclick="window.close()">닫기</button>'+
+      '</div>'+
+    '</div>'+
+    '<article class="page" id="report-root">'+
+      '<header class="doc-header">'+
+        '<div class="doc-top-meta"><span class="doc-tag">데이터 기반 분석 결과 보고서</span><span>작성일: '+esc(dateStr)+'</span></div>'+
+        '<h1>'+esc(rep.title)+'</h1>'+
+        '<table class="meta-tbl"><tbody>'+
+          '<tr><th>분석 대상 파일</th><td>'+esc(d.file||d.name)+'</td><th>데이터 규모</th><td>'+esc(dataScale)+'</td></tr>'+
+          '<tr><th>분석 방식</th><td>'+esc(modeLabel)+'</td><th>적용 모델 · 엔진</th><td>'+esc(modelLabel)+'</td></tr>'+
+          '<tr><th>작성 일시</th><td>'+esc(dateTimeStr)+'</td><th>활용 구분</th><td>공개 데이터 분석 · 내부 보고용</td></tr>'+
+        '</tbody></table>'+
+      '</header>'+
+      '<section class="sec"><h2>1. 분석 개요 및 질의 조건</h2>'+querySectionHtml+noticeHtml+'</section>'+
+      '<section class="sec"><h2>2. 핵심 분석 요약 (Executive Summary)</h2><div class="exec-box">'+esc(rep.oneLine||'분석 결과 요약이 생성되었습니다.')+'</div>'+kpiHtml+'</section>'+
+      '<section class="sec"><h2>3. 주요 분석 시각화</h2>'+
+        '<figure class="chart-card"><figcaption>그림 3-1. '+esc(rep.title)+'</figcaption><div class="svg-wrap">'+mainChartSvg+'</div></figure>'+
+        extraChartsBlock+
+      '</section>'+
+      '<section class="sec"><h2>4. 상세 분석 결과표</h2>'+primaryTableBlock+extraTablesBlock+'</section>'+
+      '<section class="sec"><h2>5. 적용 방법론 및 유의사항</h2><ul class="method-list">'+
+        '<li><strong>적용 근거</strong>: '+esc(rep.modelReason||'데이터 특성에 맞춰 자동 선정된 분석 엔진을 적용했습니다.')+'</li>'+
+        '<li><strong>산출 신뢰성</strong>: 본 보고서의 모든 수치와 표는 Python 분석 엔진이 계산한 확정 결과를 기반으로 작성되었습니다.</li>'+
+        '<li><strong>활용 유의사항</strong>: 시연 환경(최대 15MB · 15,000행 기준)에서 산출된 결과이므로 대외 공식 발표 시 원본 통계와 교차 확인하시기 바랍니다.</li>'+
+      '</ul></section>'+
+      '<footer class="doc-footer"><span>Easy Data Analysis 자동 생성 보고서</span><span>'+esc(dateTimeStr)+'</span></footer>'+
+    '</article>'+
+    '<script>'+
+      'const REPORT_BASE='+JSON.stringify(baseName)+';'+
+      'function svgToPngDataUrl(svg){return new Promise(res=>{try{const clone=svg.cloneNode(true);clone.setAttribute("xmlns","http://www.w3.org/2000/svg");const vb=(clone.getAttribute("viewBox")||"0 0 480 224").split(/\\s+/).map(Number);const w=vb[2]||480,h=vb[3]||224;clone.setAttribute("width",String(w*2));clone.setAttribute("height",String(h*2));const xml=new XMLSerializer().serializeToString(clone);const url=URL.createObjectURL(new Blob([xml],{type:"image/svg+xml;charset=utf-8"}));const img=new Image();img.onload=()=>{const c=document.createElement("canvas");c.width=w*2;c.height=h*2;const ctx=c.getContext("2d");ctx.fillStyle="#ffffff";ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res({url:c.toDataURL("image/png"),w:Math.min(580,Math.round(w*1.15)),h:Math.round(h*Math.min(580,Math.round(w*1.15))/w)});};img.onerror=()=>{URL.revokeObjectURL(url);res(null);};img.src=url;}catch{res(null);}});}'+
+      'async function exportDoc(){const root=document.getElementById("report-root").cloneNode(true);const svgs=[...document.querySelectorAll("#report-root svg")];const cloneSvgs=[...root.querySelectorAll("svg")];for(let i=0;i<svgs.length;i++){const png=await svgToPngDataUrl(svgs[i]);if(png&&cloneSvgs[i]){const img=document.createElement("img");img.src=png.url;img.width=png.w;img.height=png.h;img.style.maxWidth="100%";cloneSvgs[i].replaceWith(img);}}const style=document.querySelector("style").textContent;const docHtml="\\uFEFF<html xmlns:o=\\"urn:schemas-microsoft-com:office:office\\" xmlns:w=\\"urn:schemas-microsoft-com:office:word\\" xmlns=\\"http://www.w3.org/TR/REC-html40\\"><head><meta charset=\\"utf-8\\"><style>"+style+"body{background:#fff}.page{width:auto;margin:0;padding:0;box-shadow:none}</style></head><body>"+root.outerHTML+"</body></html>";const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([docHtml],{type:"application/msword;charset=utf-8"}));a.download=REPORT_BASE+"_보고서.doc";a.click();}'+
+      'function exportHtml(){const clone=document.documentElement.cloneNode(true);clone.querySelectorAll(".toolbar,script").forEach(el=>el.remove());const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["<!doctype html>"+clone.outerHTML],{type:"text/html;charset=utf-8"}));a.download=REPORT_BASE+"_보고서.html";a.click();}'+
+    '<'+'/script></body></html>';
+}
+
+function openFormalReport(){
+  const d=state.dataset;
+  if(!d||!state.result){toast('생성할 분석 결과가 없습니다.');return;}
+  const rep=buildResultData(d);
+  const html=buildFormalReportHtml(d,rep);
+  const win=window.open('','_blank');
+  if(win){
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  }else{
+    const base=(d.name||d.file||'analysis_report').replace(/\.[^.]+$/,'').replace(/[^\w가-힣-]+/g,'_');
+    downloadFile(base+'_보고서.html',html,'text/html;charset=utf-8');
+    toast('팝업이 차단되어 A4 보고서 HTML 파일로 저장했습니다.');
+  }
+}
+
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-action]');if(!b||b.disabled)return;
   const a=b.dataset.action,id=b.dataset.id;
   switch(a){
     case 'choose-file':document.querySelector('#local-file')?.click();break;
     case 'sample':{const s=sampleDefs.find(x=>x.id===id);if(s)openDataset({...s});break;}
-    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.apiResult=null;state.apiDoc=null;state.prompt='';state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;state.showAllModels=false;state.targetCol=null;go('home');break;
+    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.apiResult=null;state.apiDoc=null;state.prompt='';state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;state.followupInput='';state.queryHistory=[];state.showAllModels=false;state.targetCol=null;go('home');break;
+    case 'open-report':openFormalReport();break;
     case 'go':go(id);break;
     case 'help-go-guide':document.querySelector('#help-dialog')?.close();go('guide');break;
     case 'pick-task':state.task=id;state.model=taskDefs[id].models[0];state.showAllModels=false;state.result=false;state.apiResult=null;state.apiDoc=null;render();break;
@@ -2127,8 +2360,8 @@ document.addEventListener('click',e=>{
       break;
     }
     case 'refine-prompt':submitPromptRefine(state.prompt,true);break;
+    case 'run-followup':runFollowup();break;
     case 'clear-prompt-chat':{
-      if(refineTimer){clearTimeout(refineTimer);refineTimer=null;}
       refineSeq++;
       state.prompt='';state.refinedPrompt='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;
       const ta=document.querySelector('#prompt-input');if(ta)ta.value='';
@@ -2199,7 +2432,8 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='model-search'){state.query=e.target.value;state.modelFilter='전체';refreshModels();}
-  else if(e.target.id==='prompt-input'){state.prompt=e.target.value;scheduleLiveRefine();}
+  else if(e.target.id==='prompt-input'){state.prompt=e.target.value;}
+  else if(e.target.id==='followup-input'){state.followupInput=e.target.value;}
   else if(e.target.id==='access-code-input'){
     state.accessCode=e.target.value;
     try{sessionStorage.setItem('eda_team_code',state.accessCode);}catch{}
@@ -2226,6 +2460,9 @@ document.addEventListener('keydown',e=>{
   if(e.target&&e.target.id==='prompt-input'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
     e.preventDefault();
     submitPromptRefine(e.target.value,true);
+  }else if(e.target&&e.target.id==='followup-input'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+    e.preventDefault();
+    runFollowup(e.target.value);
   }
 });
 

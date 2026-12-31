@@ -13,6 +13,7 @@ from backend.doc_engine import HAS_DOCX, HAS_PDF, refine_document
 from backend.llm_planner import (
     DAILY_LIMIT,
     LLM_MODEL,
+    LLM_SMART_MODEL,
     check_access_allowed,
     generate_doc_qa,
     generate_query_code,
@@ -272,6 +273,7 @@ def health() -> dict[str, Any]:
         },
         "llm_enabled": is_llm_available(),
         "llm_model": LLM_MODEL if is_llm_available() else None,
+        "llm_smart_model": LLM_SMART_MODEL if is_llm_available() else None,
         "access_code_required": bool(os.environ.get("TEAM_ACCESS_CODE", "").strip()),
         "daily_llm_limit": DAILY_LIMIT,
     }

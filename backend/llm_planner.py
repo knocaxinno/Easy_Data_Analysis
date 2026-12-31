@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
 import threading
+from collections import OrderedDict
 from typing import Any
 
 from backend.schemas import AnalysisPlan, AnalysisResult
@@ -15,14 +17,19 @@ try:
 except Exception:
     HAS_GENAI = False
 
-LLM_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+LLM_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+LLM_SMART_MODEL = os.environ.get("GEMINI_SMART_MODEL", "").strip() or LLM_MODEL
 DAILY_LIMIT = int(os.environ.get("DAILY_LLM_LIMIT", "60"))
+DAILY_SMART_REFINE_LIMIT = int(os.environ.get("DAILY_SMART_REFINE_LIMIT", "80"))
 USE_VERTEX_AI = os.environ.get("USE_VERTEX_AI", "").strip().lower() in ("1", "true", "yes")
 GCP_PROJECT = os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip()
 VERTEX_LOCATION = os.environ.get("VERTEX_LOCATION", "global").strip() or "global"
 
 _lock = threading.Lock()
 _usage = {"date": "", "count": 0}
+_refine_usage = {"date": "", "smart_count": 0}
+_refine_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_REFINE_CACHE_MAX = 200
 
 
 def _backend_mode() -> str:
@@ -54,6 +61,20 @@ def check_access_allowed(access_code: str | None) -> tuple[bool, str]:
     return True, "ok"
 
 
+def _consume_smart_refine_slot() -> str:
+    if LLM_SMART_MODEL == LLM_MODEL:
+        return LLM_MODEL
+    today = dt.date.today().isoformat()
+    with _lock:
+        if _refine_usage["date"] != today:
+            _refine_usage["date"] = today
+            _refine_usage["smart_count"] = 0
+        if _refine_usage["smart_count"] >= DAILY_SMART_REFINE_LIMIT:
+            return LLM_MODEL
+        _refine_usage["smart_count"] += 1
+    return LLM_SMART_MODEL
+
+
 _client_lock = threading.Lock()
 _cached_client: Any = None
 
@@ -71,13 +92,13 @@ def _client():
         return _cached_client
 
 
-def _log_usage(stage: str, ok: bool, resp: Any = None, err: str = "") -> None:
+def _log_usage(stage: str, ok: bool, resp: Any = None, err: str = "", model: str | None = None) -> None:
     um = getattr(resp, "usage_metadata", None) if resp is not None else None
     rec = {
         "event": "gemini_call",
         "stage": stage,
         "backend": _backend_mode(),
-        "model": LLM_MODEL,
+        "model": model or LLM_MODEL,
         "ok": ok,
         "prompt_tokens": getattr(um, "prompt_token_count", 0) or 0,
         "output_tokens": getattr(um, "candidates_token_count", 0) or 0,
@@ -86,6 +107,45 @@ def _log_usage(stage: str, ok: bool, resp: Any = None, err: str = "") -> None:
     if err:
         rec["error"] = err[:240]
     print(json.dumps(rec, ensure_ascii=False), flush=True)
+
+
+def _build_gen_config(model_name: str, cfg_kwargs: dict[str, Any], limit_thinking: bool = False):
+    kw = dict(cfg_kwargs)
+    low_name = (model_name or "").lower()
+    if limit_thinking and any(k in low_name for k in ("helium", "hydrogen", "neon", "carbon", "3.8", "3.6", "3.5-flash")):
+        if "lite" not in low_name:
+            try:
+                kw["thinking_config"] = types.ThinkingConfig(thinking_level="LOW")
+            except Exception:
+                try:
+                    kw["thinking_config"] = types.ThinkingConfig(thinking_budget=1024)
+                except Exception:
+                    pass
+    return types.GenerateContentConfig(**kw)
+
+
+def _generate_with_fallback(stage: str, primary_model: str, contents: str, cfg_kwargs: dict[str, Any], limit_thinking: bool = True) -> tuple[Any, str]:
+    target = primary_model or LLM_MODEL
+    try:
+        resp = _client().models.generate_content(
+            model=target,
+            contents=contents,
+            config=_build_gen_config(target, cfg_kwargs, limit_thinking=limit_thinking),
+        )
+        _log_usage(stage, True, resp=resp, model=target)
+        return resp, target
+    except Exception as exc:
+        _log_usage(stage, False, err=f"{type(exc).__name__}: {exc}", model=target)
+        if target == LLM_MODEL:
+            raise
+        # Automatic silent fallback to lightweight base model
+        resp = _client().models.generate_content(
+            model=LLM_MODEL,
+            contents=contents,
+            config=_build_gen_config(LLM_MODEL, cfg_kwargs, limit_thinking=False),
+        )
+        _log_usage(f"{stage}_fallback", True, resp=resp, model=LLM_MODEL)
+        return resp, LLM_MODEL
 
 
 def _norm_col(text: str) -> str:
@@ -352,23 +412,23 @@ def generate_query_code(
         user_payload["previous_execution_error_to_fix"] = prev_error[:500]
 
     try:
-        resp = _client().models.generate_content(
-            model=LLM_MODEL,
-            contents=json.dumps(user_payload, ensure_ascii=False),
-            config=types.GenerateContentConfig(
-                system_instruction=sys_msg,
-                temperature=0.05,
-                max_output_tokens=2600,
-            ),
+        resp, _ = _generate_with_fallback(
+            "query_codegen",
+            LLM_SMART_MODEL,
+            json.dumps(user_payload, ensure_ascii=False),
+            {
+                "system_instruction": sys_msg,
+                "temperature": 0.05,
+                "max_output_tokens": 2600,
+            },
+            limit_thinking=True,
         )
-        _log_usage("query_codegen", True, resp=resp)
         code = (resp.text or "").strip()
         if not code:
             return "", False, "빈 코드 반환"
         return code, True, ""
     except Exception as exc:
         err_msg = f"{type(exc).__name__}: {exc}"
-        _log_usage("query_codegen", False, err=err_msg)
         return "", False, err_msg
 
 
@@ -398,6 +458,24 @@ def refine_user_prompt(
             "used_llm": False,
         }
 
+    # Memory LRU cache for identical (column signature + user_input + current refined prompt)
+    last_refined = ""
+    for h in reversed(history or []):
+        if h.get("role") == "refined_current" and h.get("text"):
+            last_refined = str(h["text"]).strip()
+            break
+    cache_raw = json.dumps(
+        {"cols": columns[:60], "input": clean_input, "prev": last_refined},
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    cache_key = hashlib.sha256(cache_raw.encode("utf-8")).hexdigest()
+    with _lock:
+        cached = _refine_cache.get(cache_key)
+        if cached is not None:
+            _refine_cache.move_to_end(cache_key)
+            return dict(cached)
+
     from backend.schemas import PromptRefineResponse
 
     sys_msg = (
@@ -425,18 +503,20 @@ def refine_user_prompt(
         "user_input": clean_input,
     }
     try:
-        resp = _client().models.generate_content(
-            model=LLM_MODEL,
-            contents=json.dumps(payload, ensure_ascii=False),
-            config=types.GenerateContentConfig(
-                system_instruction=sys_msg,
-                response_mime_type="application/json",
-                response_schema=PromptRefineResponse,
-                temperature=0.15,
-                max_output_tokens=700,
-            ),
+        chosen_model = _consume_smart_refine_slot()
+        resp, _ = _generate_with_fallback(
+            "refine_prompt",
+            chosen_model,
+            json.dumps(payload, ensure_ascii=False),
+            {
+                "system_instruction": sys_msg,
+                "response_mime_type": "application/json",
+                "response_schema": PromptRefineResponse,
+                "temperature": 0.15,
+                "max_output_tokens": 700,
+            },
+            limit_thinking=True,
         )
-        _log_usage("refine_prompt", True, resp=resp)
         parsed = PromptRefineResponse.model_validate_json(resp.text)
         refined = parsed.refined_prompt.strip() or clean_input
         reps = [
@@ -444,15 +524,19 @@ def refine_user_prompt(
             for r in (parsed.replacements or [])[:5]
             if r.before.strip() and r.after.strip() and r.after.strip() in refined
         ]
-        return {
+        out = {
             "assistant_reply": parsed.assistant_reply.strip(),
             "refined_prompt": refined,
             "replacements": reps,
             "execution_mode": parsed.execution_mode.strip() or "조건 질의 · Pandas 직접 계산",
             "used_llm": True,
         }
-    except Exception as exc:
-        _log_usage("refine_prompt", False, err=f"{type(exc).__name__}: {exc}")
+        with _lock:
+            _refine_cache[cache_key] = dict(out)
+            if len(_refine_cache) > _REFINE_CACHE_MAX:
+                _refine_cache.popitem(last=False)
+        return out
+    except Exception:
         return {
             "assistant_reply": "자동 정제 호출에 실패해 입력하신 문장을 그대로 유지했습니다.",
             "refined_prompt": clean_input,
