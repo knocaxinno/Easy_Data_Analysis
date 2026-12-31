@@ -1,0 +1,302 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from backend.doc_engine import HAS_DOCX, HAS_PDF, refine_document
+from backend.llm_planner import (
+    DAILY_LIMIT,
+    LLM_MODEL,
+    check_access_allowed,
+    generate_doc_qa,
+    is_llm_available,
+    plan_from_prompt,
+    summarize_analysis_result,
+)
+from backend.ml_engine import (
+    HAS_LGBM,
+    HAS_SM,
+    HAS_XGB,
+    load_dataframe,
+    profile_dataframe,
+    run_tabular_analysis,
+)
+from backend.schemas import (
+    AnalysisPlan,
+    AnalysisResult,
+    AnalysisSpec,
+    ChartPayload,
+    KnowledgeDoc,
+    QAPair,
+)
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
+
+ALLOWED_STATIC_FILES: dict[str, tuple[str, str]] = {
+    "index.html": ("index.html", "text/html; charset=utf-8"),
+    "styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "engine.js": ("engine.js", "application/javascript; charset=utf-8"),
+}
+
+MODEL_ALIAS_MAP = {
+    "auto": "auto",
+    "lightgbm": "lightgbm",
+    "lgbm": "lightgbm",
+    "xgb": "xgboost",
+    "xgboost": "xgboost",
+    "rf": "random_forest",
+    "random_forest": "random_forest",
+    "linear": "ridge",
+    "ridge": "ridge",
+    "arima": "auto_arima",
+    "chronos": "auto_arima",
+    "auto_arima": "auto_arima",
+    "isolation": "isolation_forest",
+    "isolation_forest": "isolation_forest",
+    "kmeans": "kmeans",
+}
+
+VALID_TASKS = {"profile", "aggregate", "predict", "classify", "forecast", "anomaly", "cluster"}
+
+app = FastAPI(
+    title="Easy Data Analysis API",
+    version="1.1.0",
+    docs_url="/api/docs",
+    redoc_url=None,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://knocaxinno.github.io",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+        "http://localhost:3000",
+    ],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+
+class JsonAnalyzeRequest(BaseModel):
+    filename: str = "data.csv"
+    csv_text: str
+    prompt: str = ""
+    task: str = "predict"
+    model: str = "auto"
+    target_col: str = ""
+    access_code: str = ""
+
+
+async def _read_upload(file: UploadFile) -> tuple[str, bytes]:
+    filename = file.filename or "uploaded_file"
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="빈 파일입니다.")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"파일 크기가 제한({MAX_UPLOAD_BYTES // (1024 * 1024)}MB)을 초과했습니다.",
+        )
+    return filename, raw
+
+
+def _execute_tabular_pipeline(
+    filename: str,
+    raw: bytes,
+    prompt: str,
+    task: str,
+    model: str,
+    target_col: str,
+    access_code: str,
+) -> AnalysisResult:
+    try:
+        df = load_dataframe(filename, raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"표 데이터 로딩 실패: {exc}") from exc
+
+    profile = profile_dataframe(df)
+    norm_task = task if task in VALID_TASKS else "predict"
+    norm_model = MODEL_ALIAS_MAP.get((model or "auto").lower(), "auto")
+    clean_target = target_col.strip() if target_col and target_col.strip() in df.columns else None
+
+    fallback_plan = AnalysisPlan(
+        data_type="tabular",
+        status="ready",
+        analysis=AnalysisSpec(
+            task=norm_task,  # type: ignore[arg-type]
+            target_column=clean_target,
+            feature_columns=[],
+            model=norm_model,  # type: ignore[arg-type]
+        ),
+    )
+
+    plan = fallback_plan
+    used_llm = False
+    access_notice = ""
+
+    if prompt.strip():
+        if is_llm_available():
+            allowed, msg = check_access_allowed(access_code)
+            if allowed:
+                plan, planned_by_llm, llm_err = plan_from_prompt(prompt, profile, fallback_plan)
+                used_llm = used_llm or planned_by_llm
+                if llm_err:
+                    access_notice = llm_err
+            else:
+                access_notice = msg
+        else:
+            access_notice = "Gemini 연동이 설정되지 않아 자동 ML 모드로 실행했습니다."
+
+    if plan.status in ("clarify", "unsupported"):
+        return AnalysisResult(
+            status=plan.status,
+            clarification=plan.clarification or "분석 대상 열 또는 조건을 구체적으로 입력해 주십시오.",
+            executed_plan=plan,
+            selected_model="none",
+            selected_model_reason="추가 확인 필요",
+            metrics={"rows_used": len(df)},
+            chart=ChartPayload(type="bar", title="입력 확인 필요", labels=["전체 행"], values=[float(len(df))], unit="행"),
+            tables=[],
+            report_summary=plan.clarification or "분석 요청을 처리하기 위해 추가 정보가 필요합니다.",
+            used_llm=used_llm,
+        )
+
+    try:
+        result = run_tabular_analysis(df, plan)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"모델 학습 중 오류가 발생했습니다: {exc}") from exc
+
+    if prompt.strip() and used_llm and result.status == "ok" and plan.output.include_report_summary:
+        summary_text, summarized = summarize_analysis_result(prompt, result)
+        if summarized:
+            result.report_summary = summary_text
+
+    result.used_llm = used_llm
+    if access_notice:
+        result.metrics["notice"] = access_notice
+    return result
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "engine": "python-cloud-run",
+        "libraries": {
+            "xgboost": HAS_XGB,
+            "lightgbm": HAS_LGBM,
+            "statsmodels": HAS_SM,
+            "python_docx": HAS_DOCX,
+            "pypdf": HAS_PDF,
+        },
+        "llm_enabled": is_llm_available(),
+        "llm_model": LLM_MODEL if is_llm_available() else None,
+        "access_code_required": bool(os.environ.get("TEAM_ACCESS_CODE", "").strip()),
+        "daily_llm_limit": DAILY_LIMIT,
+    }
+
+
+@app.post("/api/profile")
+async def api_profile(file: UploadFile = File(...)) -> dict[str, Any]:
+    filename, raw = await _read_upload(file)
+    try:
+        df = load_dataframe(filename, raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"파일을 읽지 못했습니다: {exc}") from exc
+    return {"filename": filename, "profile": profile_dataframe(df)}
+
+
+@app.post("/api/analyze", response_model=AnalysisResult)
+async def api_analyze(
+    file: UploadFile = File(...),
+    prompt: str = Form(""),
+    task: str = Form("predict"),
+    model: str = Form("auto"),
+    target_col: str = Form(""),
+    access_code: str = Form(""),
+) -> AnalysisResult:
+    filename, raw = await _read_upload(file)
+    return _execute_tabular_pipeline(filename, raw, prompt, task, model, target_col, access_code)
+
+
+@app.post("/api/analyze-json", response_model=AnalysisResult)
+async def api_analyze_json(req: JsonAnalyzeRequest) -> AnalysisResult:
+    raw = req.csv_text.encode("utf-8")
+    if not raw.strip():
+        raise HTTPException(status_code=400, detail="전송된 표 데이터가 비어 있습니다.")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="전송 데이터 크기가 15MB를 초과했습니다.")
+    fname = req.filename if req.filename.lower().endswith(".csv") else f"{req.filename}.csv"
+    return _execute_tabular_pipeline(
+        fname, raw, req.prompt, req.task, req.model, req.target_col, req.access_code
+    )
+
+
+@app.post("/api/document/refine", response_model=KnowledgeDoc)
+async def api_document_refine(
+    file: UploadFile = File(...),
+    department: str = Form("미지정"),
+    prompt: str = Form(""),
+    access_code: str = Form(""),
+) -> KnowledgeDoc:
+    filename, raw = await _read_upload(file)
+    try:
+        doc = refine_document(filename, raw, department=department.strip() or "미지정")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"문서 구조화 실패: {exc}") from exc
+
+    if is_llm_available() and (prompt.strip() or access_code.strip() or not os.environ.get("TEAM_ACCESS_CODE", "").strip()):
+        allowed, _ = check_access_allowed(access_code)
+        if allowed and doc.sections:
+            raw_qa = generate_doc_qa(
+                doc.metadata.title,
+                [s.model_dump() for s in doc.sections[:6]],
+            )
+            valid_qa = [
+                QAPair(
+                    question=str(item["question"]),
+                    answer=str(item["answer"]),
+                    evidence_section_id=str(item.get("evidence_section_id") or "S-01"),
+                )
+                for item in raw_qa[:5]
+                if isinstance(item, dict) and item.get("question") and item.get("answer")
+            ]
+            if valid_qa:
+                doc.qa_pairs = valid_qa
+                doc.used_llm = True
+
+    return doc
+
+
+@app.get("/", include_in_schema=False)
+def serve_index() -> FileResponse:
+    return FileResponse(ROOT_DIR / "index.html", media_type="text/html; charset=utf-8")
+
+
+@app.get("/{filename}", include_in_schema=False)
+def serve_root_asset(filename: str) -> FileResponse:
+    entry = ALLOWED_STATIC_FILES.get(filename)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Not found")
+    path = ROOT_DIR / entry[0]
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(path, media_type=entry[1])

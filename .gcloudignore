@@ -1,0 +1,12 @@
+.git/
+.github/
+.gitignore
+.firebaserc
+.env
+.env.*
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.md
+node_modules/

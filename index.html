@@ -34,7 +34,7 @@
       </a>
       <a class="nav-link" data-page="guide" href="#guide">
         <svg class="nav-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h7l4 4v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M12 3v4h4"/><path d="M7 11h6"/><path d="M7 14h4"/></svg>
-        <span>파일 준비 기준</span>
+        <span>시연 한계 · 전처리</span>
       </a>
       <a class="nav-link" data-page="models" href="#models">
         <svg class="nav-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="5" r="2.2"/><circle cx="5" cy="15" r="2.2"/><circle cx="15" cy="15" r="2.2"/><path d="M10 7.2v3.3m0 0-3.6 2.8M10 10.5l3.6 2.8"/></svg>
@@ -56,7 +56,7 @@
         <div class="breadcrumbs" id="breadcrumbs"><strong id="current-page">파일 분석</strong></div>
       </div>
       <div class="topbar-right">
-        <span class="environment"><span class="status-dot"></span> 로컬 브라우저 연산</span>
+        <span class="environment" id="env-badge"><span class="status-dot"></span> 로컬 브라우저 연산</span>
         <button class="text-button top-help" id="top-help" type="button">사용 안내</button>
       </div>
     </header>
@@ -70,12 +70,13 @@
 <dialog id="help-dialog">
   <div class="dialog-head"><h2>사용 안내</h2><button class="icon-button" id="help-close" type="button" aria-label="닫기">×</button></div>
   <ol class="help-steps">
-    <li><strong>파일 선택</strong> — 로컬 파일을 업로드하거나 샘플 데이터를 선택합니다.</li>
-    <li><strong>분석 설정</strong> — 분석 항목, 대상 열, AI 모델 및 버전을 선택합니다.</li>
-    <li><strong>결과 확인</strong> — 브라우저 계산 결과 차트·표를 확인하고 PNG·CSV·JSON·MD로 저장합니다.</li>
+    <li><strong>단일 파일 업로드</strong> — 사전 병합·정제한 단일 파일(최대 15MB · 표 최대 15,000행 학습) 또는 샘플을 선택합니다.</li>
+    <li><strong>분석 설정</strong> — 분석 항목, 선택 지시문(열 이름 명시 권장), AI 모델 및 목표 열을 설정합니다.</li>
+    <li><strong>결과 확인</strong> — Python 경량 ML 비교 결과와 요약을 확인하고 PNG·CSV·JSON·MD로 저장합니다.</li>
   </ol>
-  <p class="help-note">사내 기밀 및 개인정보가 포함된 파일은 업로드하지 마십시오.</p>
+  <p class="help-note">공개 데이터 전용 경량 시연 환경입니다. 사내 기밀·개인정보·폐지 문서는 업로드하지 마십시오.</p>
   <div class="dialog-foot">
+    <button class="secondary-button" type="button" data-action="help-go-guide">시연 한계 · 전처리 가이드</button>
     <button class="primary-button" id="help-done" type="button">확인</button>
   </div>
 </dialog>

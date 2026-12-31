@@ -6,11 +6,23 @@ const pages = {
   results:'분석 결과',
   stats:'기초 통계',
   cases:'범정부 사례',
-  guide:'파일 준비 기준',
+  guide:'시연 한계 · 전처리 가이드',
   models:'AI 모델 목록'
 };
 
 const modelList = [
+  {
+    id:'auto',name:'자동 선정 (Auto)',group:'예측·분류',type:'자동 비교',
+    easy:'파일 전체 열을 투입해 경량 모델(LightGBM·XGBoost·Random Forest·Ridge 등)을 자동 비교하고 최고 성능 모델을 채택합니다.',
+    learning:'교차검증 기반 다중 경량 모델 자동 토너먼트',
+    versions:['자동 최적 (경량 모델 비교 · 추천)']
+  },
+  {
+    id:'lightgbm',name:'LightGBM',group:'예측·분류',type:'예측·분류',
+    easy:'대용량·다열 표 데이터에서 빠르고 정확하게 예측·분류와 변수 중요도를 산출합니다.',
+    learning:'리프 중심 트리 분할(Leaf-wise) 기반 경량 그레이디언트 부스팅',
+    versions:['v4.5 (경량 · 추천)','v4.3 (안정)']
+  },
   {
     id:'xgb',name:'XGBoost',group:'예측·분류',type:'예측·분류',
     easy:'복합 조건이 있는 표 데이터의 예측·분류에 적합합니다.',
@@ -371,14 +383,14 @@ const publicCases = [
 ];
 
 const taskDefs = {
-  classify:{label:'점검 우선순위 분류',sub:'정상·고장·우선순위 구분',models:['xgb','rf']},
-  forecast:{label:'향후 추세 예측',sub:'다음 달·향후 기간 수치 전망',models:['chronos','arima']},
-  anomaly:{label:'이상 패턴 탐지',sub:'평소와 다른 특이 기록 포착',models:['isolation','kmeans']},
-  predict:{label:'목표 수치 예측',sub:'조건에 따른 사용량·수치 계산',models:['xgb','rf','linear']},
-  cluster:{label:'유사 항목 그룹 분류',sub:'특성이 비슷한 항목 묶기',models:['kmeans']},
-  text:{label:'문서 분류 · 핵심 요약',sub:'보고서·규정·민원 정리',models:['bert','bart']},
-  image:{label:'현장 사진 상태 판별',sub:'정상·확인 필요 사진 분류',models:['yolo','vit']},
-  audio:{label:'녹음 파일 텍스트 변환',sub:'회의·인터뷰 녹취록 정리',models:['whisper']}
+  classify:{label:'범주 · 등급 분류',sub:'전체 열 기준 유형·상태·등급 자동 분류',models:['auto','lightgbm','xgb','rf']},
+  forecast:{label:'시계열 추세 예측',sub:'과거 흐름 기반 다음 기간 수치 전망',models:['auto','arima','chronos']},
+  anomaly:{label:'이상치 탐지',sub:'다변량 기준 특이 기록 자동 포착',models:['auto','isolation','kmeans']},
+  predict:{label:'목표 수치 예측',sub:'전체 열 반영 목표 수치·영향 요인 분석',models:['auto','lightgbm','xgb','rf','linear']},
+  cluster:{label:'유사 군집 분류',sub:'특성이 비슷한 항목 자동 그룹화',models:['auto','kmeans']},
+  text:{label:'문서 구조화 · 요약',sub:'HWPX·DOCX·PDF 표준 MD·JSON 변환',models:['bert','bart']},
+  image:{label:'이미지 상태 판별',sub:'정상·확인 필요 이미지 분류',models:['yolo','vit']},
+  audio:{label:'음성 텍스트 변환',sub:'녹음 파일 텍스트 정리',models:['whisper']}
 };
 
 const templates = {
@@ -417,12 +429,34 @@ const supportedExts = [
   'png','jpg','jpeg','webp','wav','mp3','m4a'
 ];
 
+const apiBase = (() => {
+  try {
+    const p = new URLSearchParams(location.search).get('api');
+    return p ? p.replace(/\/+$/, '') : '';
+  } catch { return ''; }
+})();
+
+const backendStatus = {
+  checked:false,
+  online:false,
+  llmEnabled:false,
+  accessCodeRequired:false,
+  libraries:{}
+};
+
+let savedAccessCode = '';
+try { savedAccessCode = sessionStorage.getItem('eda_team_code') || ''; } catch {}
+
 let state = {
   dataset:null,
   caseRef:null,
   task:null,
   model:null,
   targetCol:null,
+  prompt:'',
+  accessCode:savedAccessCode,
+  apiResult:null,
+  apiDoc:null,
   stdTab:'md',
   result:false,
   showAllModels:false,
@@ -432,6 +466,40 @@ let state = {
   modelVersions:{},
   query:''
 };
+
+function updateEnvBadge(){
+  const el=document.querySelector('#env-badge');
+  if(!el)return;
+  if(backendStatus.online){
+    el.classList.add('cloud');
+    el.innerHTML='<span class="status-dot"></span> '+(backendStatus.llmEnabled?'Cloud Run Python ML · Gemini':'Cloud Run Python ML');
+  }else{
+    el.classList.remove('cloud');
+    el.innerHTML='<span class="status-dot"></span> 로컬 브라우저 연산';
+  }
+}
+
+async function checkBackend(){
+  if(location.protocol==='file:'){backendStatus.checked=true;updateEnvBadge();return;}
+  try{
+    const ctrl=new AbortController();
+    const tid=setTimeout(()=>ctrl.abort(),12000);
+    const res=await fetch(apiBase+'/api/health',{signal:ctrl.signal});
+    clearTimeout(tid);
+    if(res.ok){
+      const data=await res.json();
+      if(data&&data.status==='ok'){
+        backendStatus.online=true;
+        backendStatus.llmEnabled=Boolean(data.llm_enabled);
+        backendStatus.accessCodeRequired=Boolean(data.access_code_required);
+        backendStatus.libraries=data.libraries||{};
+      }
+    }
+  }catch{}
+  backendStatus.checked=true;
+  updateEnvBadge();
+  if(getPage()==='setup')render();
+}
 
 const esc = x => String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const getModel = id => modelList.find(m=>m.id===id) || modelList[0];
@@ -511,7 +579,10 @@ function homeView(){
           '<small>'+esc(sampleSub[s.id]||s.file)+'</small>'+
         '</button>').join('')+
       '</div></div>'+
-      '<p class="quiet-note">공개 시연 화면 · 개인정보·대외비·폐지 문서 업로드 금지</p>'+
+      '<div class="guide-link-strip">'+
+        '<span>공개 데이터 전용 · 단일 파일(최대 15MB · 표 15,000행 학습)</span>'+
+        '<button type="button" class="text-button" data-action="go" data-id="guide">시연 한계 · 전처리 가이드 →</button>'+
+      '</div>'+
     '</div>';
 }
 
@@ -527,7 +598,7 @@ function setupView(){
   const d=state.dataset;
   if(!d)return homeView();
   const tasks=availableTasks(d);
-  const recIds=taskDefs[state.task]?.models||['xgb'];
+  const recIds=taskDefs[state.task]?.models||['auto','xgb'];
   const otherModels=modelList.filter(m=>!recIds.includes(m.id));
   const curModel=getModel(state.model);
   const curVersion=getModelVersion(curModel.id);
@@ -539,14 +610,19 @@ function setupView(){
 
   let tip='';
   if(d.htmlTableExtracted){
-    tip='<div class="tip-bar ok"><span>HTML 표 추출 완료 — CSV로 바로 저장할 수 있습니다.</span><button type="button" class="secondary-button" data-action="export-html-csv" style="min-height:32px;padding:5px 12px;font-size:12.5px">CSV 저장</button></div>';
+    tip='<div class="tip-bar ok"><span>HTML 표 추출 완료 — CSV로 바로 저장하거나 바로 분석할 수 있습니다.</span><button type="button" class="secondary-button" data-action="export-html-csv" style="min-height:32px;padding:5px 12px;font-size:12.5px">CSV 저장</button></div>';
+  }else if(backendStatus.online){
+    const msg=d.cols?.length
+      ? 'Cloud Run Python ML 연결됨 — 파일 전체 열을 투입해 경량 모델(LightGBM·XGBoost·Random Forest 등)을 실제 학습합니다.'
+      : 'Cloud Run Python 문서 엔진 연결됨 — HWPX·DOCX·PDF·TXT를 표준 MD·JSON 구조로 변환합니다.';
+    tip='<div class="tip-bar ok"><span>'+esc(msg)+'</span></div>';
   }else if(d.parsedInBrowser){
     const msg=d.cols?.length
       ? d.ext.toUpperCase()+' 시트('+d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열) 추출 완료 — 브라우저에서 직접 계산합니다.'
       : d.ext.toUpperCase()+' 본문·표 추출 완료 — 결과 화면에서 표준 MD·JSON으로 변환할 수 있습니다.';
     tip='<div class="tip-bar ok"><span>'+esc(msg)+'</span></div>';
   }else if(['hwpx','hwp','docx','doc','pptx','ppt','pdf'].includes(d.ext)){
-    tip='<div class="tip-bar warn"><span>'+d.ext.toUpperCase()+' 형식은 브라우저 직접 추출 미지원으로 시연 예시로 표시됩니다. (CSV·XLSX·HWPX·DOCX·HTML 실제 처리 지원)</span><button type="button" class="text-button" data-action="go" data-id="guide">정리 기준 →</button></div>';
+    tip='<div class="tip-bar warn"><span>'+d.ext.toUpperCase()+' 형식은 브라우저 직접 추출 미지원으로 시연 예시로 표시됩니다. (Cloud Run 또는 CSV·XLSX·HWPX·DOCX·HTML 실제 처리 지원)</span><button type="button" class="text-button" data-action="go" data-id="guide">정리 기준 →</button></div>';
   }
 
   let previewBody='';
@@ -561,16 +637,21 @@ function setupView(){
   const numCols=window.EDEngine?window.EDEngine.getNumericCols(d):[];
   const isTabularTask=['classify','forecast','anomaly','predict','cluster'].includes(state.task);
   let targetRow='';
-  if(isTabularTask&&numCols.length>=2){
-    const activeIdx=(Number.isInteger(state.targetCol)&&numCols.some(c=>c.i===state.targetCol))
-      ? state.targetCol
-      : window.EDEngine.pickDefaultTargetCol(d,numCols);
-    const ctrl=numCols.length<=5
-      ? numCols.map(c=>'<button type="button" class="version-pill" data-action="pick-target-col" data-col="'+c.i+'" aria-pressed="'+(c.i===activeIdx)+'">'+esc(c.label)+'</button>').join('')
-      : '<select class="target-select" data-target-col="1" aria-label="분석 대상 수치 열 선택">'+
-          numCols.map(c=>'<option value="'+c.i+'"'+(c.i===activeIdx?' selected':'')+'>'+esc(c.label)+'</option>').join('')+
-        '</select>';
-    targetRow='<div class="setting-row"><span class="setting-label">분석 대상 열</span><div class="setting-control">'+ctrl+'</div></div>';
+  if(isTabularTask&&d.cols?.length>=2){
+    const selectableCols=(backendStatus.online&&state.task==='classify')
+      ? d.cols.map((label,i)=>({label,i}))
+      : numCols;
+    if(selectableCols.length>=2){
+      const activeIdx=(Number.isInteger(state.targetCol)&&selectableCols.some(c=>c.i===state.targetCol))
+        ? state.targetCol
+        : (numCols.length?window.EDEngine.pickDefaultTargetCol(d,numCols):selectableCols[selectableCols.length-1].i);
+      const ctrl=selectableCols.length<=5
+        ? selectableCols.map(c=>'<button type="button" class="version-pill" data-action="pick-target-col" data-col="'+c.i+'" aria-pressed="'+(c.i===activeIdx)+'">'+esc(c.label)+'</button>').join('')
+        : '<select class="target-select" data-target-col="1" aria-label="분석 목표 열 선택">'+
+            selectableCols.map(c=>'<option value="'+c.i+'"'+(c.i===activeIdx?' selected':'')+'>'+esc(c.label)+'</option>').join('')+
+          '</select>';
+      targetRow='<div class="setting-row"><span class="setting-label">'+(backendStatus.online?'목표 열 (전체 투입)':'분석 대상 열')+'</span><div class="setting-control">'+ctrl+'</div></div>';
+    }
   }
 
   const recPills=recIds.map((id,i)=>
@@ -588,6 +669,18 @@ function setupView(){
     '<button type="button" class="version-pill" data-action="pick-version" data-ver="'+esc(v)+'" aria-pressed="'+(v===curVersion)+'">'+esc(v)+'</button>'
   ).join('');
 
+  const codeBox=backendStatus.online&&backendStatus.accessCodeRequired
+    ? '<label class="code-inline">팀 코드<input id="access-code-input" class="code-input" type="password" autocomplete="off" placeholder="프롬프트용 코드" value="'+esc(state.accessCode)+'"></label>'
+    : '';
+  const promptSection=backendStatus.online
+    ? '<section class="fabrix-section">'+
+        '<div class="fabrix-sec-head"><h2>분석 지시문 <span style="font-weight:500;color:var(--muted);font-size:13px">(선택)</span></h2>'+codeBox+'</div>'+
+        '<div class="prompt-box">'+
+          '<textarea id="prompt-input" class="prompt-textarea" placeholder="원하는 분석 조건이나 질문을 자유롭게 입력하십시오. 비워두면 위 분석 항목대로 자동 실행합니다.">'+esc(state.prompt)+'</textarea>'+
+        '</div>'+
+      '</section>'
+    : '';
+
   return stepsBar('setup')+
     '<section class="card file-bar"><div class="file-info"><span class="ext-badge">'+esc(d.ext.toUpperCase())+'</span><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>'+esc(d.name||d.file)+'</strong><span class="kind-badge '+kind.cls+'">'+esc(kind.label)+'</span></div><small>'+esc(meta||'준비 완료')+'</small></div></div>'+
     '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">원본 보기</button><button type="button" class="secondary-button" data-action="go" data-id="home">파일 변경</button></div></section>'+
@@ -600,6 +693,7 @@ function setupView(){
         '<small>'+esc(taskDefs[t].sub)+'</small>'+
       '</button>').join('')+'</div>'+
     '</section>'+
+    promptSection+
     '<section class="fabrix-section">'+
       '<div class="fabrix-sec-head"><h2>모델<span class="req-star">*</span></h2>'+moreToggleBtn+'</div>'+
       '<div class="setting-rows">'+
@@ -671,6 +765,79 @@ function buildResultData(d){
   const m=getModel(state.model);
   if(state.caseRef?.resultOverride){
     return {...state.caseRef.resultOverride,isReal:false,m};
+  }
+  if(state.apiResult){
+    const r=state.apiResult;
+    const ch=r.chart||{type:'bar',title:'분석 결과',labels:['결과'],values:[0],unit:''};
+    const metricEntries=Object.entries(r.metrics||{}).filter(([k])=>k!=='notice');
+    const topMetric=metricEntries.length?metricEntries.slice(0,2).map(([k,v])=>k+': '+v).join(' · '):(d.file||d.name);
+    return {
+      title:ch.title||'Python ML 분석 결과',
+      chartType:ch.type||'bar',
+      labels:ch.labels?.length?ch.labels:['결과'],
+      values:ch.values?.length?ch.values:[0],
+      unit:ch.unit||'',
+      forecastFromIdx:ch.forecast_from_idx,
+      kpi1:['학습 데이터',(r.metrics?.rows_used?r.metrics.rows_used.toLocaleString()+'행':'전체 행'),d.file||d.name],
+      kpi2:['채택 모델',r.selected_model||m.name,topMetric],
+      oneLine:r.report_summary||'',
+      modelReason:r.selected_model_reason||'',
+      notice:r.metrics?.notice||'',
+      clarification:r.status==='clarify'||r.status==='unsupported'?(r.clarification||r.report_summary):'',
+      extraTables:r.tables||[],
+      isReal:true,
+      isCloudMl:true,
+      usedLlm:Boolean(r.used_llm),
+      selectedModelName:r.selected_model||m.name,
+      m
+    };
+  }
+  if(state.apiDoc){
+    const doc=state.apiDoc;
+    const g=doc.quality_gate||{};
+    const secCount=doc.sections?.length||0;
+    const tblCount=doc.tables?.length||0;
+    const qaCount=doc.qa_pairs?.length||0;
+    const extraTables=[];
+    extraTables.push({
+      title:'품질 게이트 · 메타데이터 점검',
+      columns:['점검 항목','결과','비고'],
+      rows:[
+        ['문서 번호',doc.metadata?.doc_id||'-',doc.metadata?.source_file||''],
+        ['현행 여부',doc.metadata?.status==='active'?'현행(적합)':doc.metadata?.status==='obsolete'?'폐지(제외 권장)':'초안',doc.metadata?.effective_date||''],
+        ['개인정보 검출',g.pii_detected?'검출 ('+g.pii_count+'건)':'없음',g.pii_detected?'마스킹 후 적재 필요':'통과'],
+        ['병합 셀 잔존',String(g.merged_cells_remaining||0)+'건',g.merged_cells_remaining?'해제 권장':'통과'],
+        ['AI 학습 적재 판정',g.ready_for_ai?'적재 가능 (Y)':'보완 필요 (N)','보안등급: '+(doc.metadata?.security_grade||'')]
+      ]
+    });
+    if(qaCount){
+      extraTables.push({
+        title:'자동 생성 업무 Q&A ('+qaCount+'건)',
+        columns:['질문','답변','근거 섹션'],
+        rows:doc.qa_pairs.map(q=>[q.question,q.answer,q.evidence_section_id])
+      });
+    }
+    const cleanJson={...doc};
+    delete cleanJson.standard_md;
+    return {
+      title:(doc.metadata?.title||d.name||'문서')+' 구조화 결과',
+      chartType:'bar',
+      labels:['추출 섹션','정규화 표','추출 Q&A','품질 경고'],
+      values:[secCount,tblCount,qaCount,(g.pii_count||0)+(g.merged_cells_remaining||0)+(g.sensitive_keyword_hits||0)],
+      unit:'건',
+      kpi1:['문서 구조',secCount+'개 섹션 · 표 '+tblCount+'개',doc.metadata?.source_file||d.file],
+      kpi2:['AI 적재 판정',g.ready_for_ai?'적재 가능 (Y)':'보완 필요 (N)',''],
+      oneLine:'문서를 '+secCount+'개 문맥 섹션과 '+tblCount+'개 정규화 표로 구조화했습니다. '+(g.ready_for_ai?'품질 기준을 통과해 바로 RAG 적재가 가능합니다.':'개인정보·병합셀 또는 문서 상태를 먼저 보완하십시오.'),
+      modelReason:'KnowledgeDoc v1.0 표준 스키마 기반 자동 정제',
+      extraTables,
+      standardMd:doc.standard_md||'',
+      standardJson:JSON.stringify(cleanJson,null,2),
+      isReal:true,
+      isCloudMl:true,
+      usedLlm:Boolean(doc.used_llm),
+      selectedModelName:doc.used_llm?'Python 문서 엔진 · Gemini Q&A':'Python 문서 구조화 엔진',
+      m
+    };
   }
   if(window.EDEngine){
     if(['classify','forecast','anomaly','predict','cluster'].includes(state.task)&&d.cols?.length&&d.rows?.length){
@@ -775,12 +942,12 @@ function resultsView(){
   if(!d||!state.result)return homeView();
   const rep=buildResultData(d);
   const selVer=getModelVersion(rep.m.id);
-  const total=rep.values.reduce((a,b)=>a+b,0)||1;
+  const sumAbs=rep.values.reduce((a,b)=>a+Math.max(0,Number(b)||0),0)||1;
   const chart=(rep.chartType==='line'||state.task==='forecast')
     ? svgLineChart(rep.labels,rep.values,rep.unit,rep.forecastFromIdx)
     : svgBarChart(rep.labels,rep.values,rep.unit);
   const rows=rep.labels.map((l,i)=>{
-    const v=rep.values[i],pct=(v/total*100).toFixed(1);
+    const v=Number(rep.values[i])||0,pct=Math.max(0,Math.min(100,(Math.max(0,v)/sumAbs*100))).toFixed(1);
     return '<tr><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td><td><div class="share-bar"><div class="share-track"><i style="width:'+pct+'%;background:'+palette[i%palette.length]+'"></i></div><span class="num" style="min-width:40px">'+pct+'%</span></div></td></tr>';
   }).join('');
 
@@ -788,12 +955,28 @@ function resultsView(){
     ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 사례 목록</button>'
     : '<button type="button" class="secondary-button" data-action="go" data-id="setup">분석 설정 변경</button>';
 
-  const badges=(rep.isReal?'<span class="tag real">브라우저 실제 계산</span>':'')+
+  const badges=(rep.isCloudMl?'<span class="tag real">Python ML 실제 학습</span>':rep.isReal?'<span class="tag real">브라우저 실제 계산</span>':'')+
+    (rep.usedLlm?'<span class="tag gov">Gemini 2단계 요약</span>':'')+
     (state.caseRef?'<span class="tag '+state.caseRef.badge+'">'+esc(state.caseRef.org)+'</span>':'')+
-    '<span class="tag ai">'+esc(rep.m.name)+' · '+esc(selVer)+'</span>';
+    '<span class="tag ai">'+esc(rep.selectedModelName||rep.m.name)+(rep.isCloudMl?'':' · '+esc(selVer))+'</span>';
+
+  const noticeBar=rep.notice?'<div class="tip-bar warn"><span>'+esc(rep.notice)+'</span></div>':'';
+
+  if(rep.clarification){
+    return stepsBar('results')+
+      '<div class="result-head"><div class="result-head-title"><h1>추가 확인 필요</h1>'+badges+'</div>'+topAction+'</div>'+
+      noticeBar+
+      '<section class="clarify-box"><strong>지시문 또는 데이터 조건 확인이 필요합니다</strong><p>'+esc(rep.clarification)+'</p><div><button type="button" class="primary-button" data-action="go" data-id="setup">분석 설정으로 돌아가기</button></div></section>'+
+      inputPaneHtml(d);
+  }
+
+  const summaryBox=(rep.isCloudMl&&rep.oneLine)
+    ? '<div class="summary-callout"><strong>'+(rep.usedLlm?'보고서 핵심 요약 (Gemini 검증 기반)':'핵심 요약')+'</strong>'+esc(rep.oneLine)+(rep.modelReason?'<span class="reason-line">선정 근거: '+esc(rep.modelReason)+'</span>':'')+'</div>'
+    : '';
 
   const outputPane='<section class="card io-pane output">'+
     '<div class="pane-label"><span class="pane-badge out">결과물</span><span class="snapshot-meta">'+esc(rep.kpi2[1])+'</span></div>'+
+    summaryBox+
     '<div class="output-visual" id="result-chart-wrap">'+chart+'</div>'+
     '<div class="output-table-wrap"><table><thead><tr><th>구분</th><th class="num">수치</th><th>비중</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
     '<div class="export-row">'+
@@ -804,12 +987,19 @@ function resultsView(){
       '<button type="button" class="secondary-button" data-action="export-json" title="데이터 레이크 적재용 JSON 추출">JSON</button>'+
     '</div></section>';
 
-  const extraSection=(rep.extraRows?.length&&rep.extraCols?.length)
-    ? '<section class="card extra-card"><div class="extra-card-head"><h2>'+esc(rep.extraTitle||'상세 계산 내역')+'</h2><span class="snapshot-meta">'+esc(rep.kpi1[1])+'</span></div>'+
-      '<div class="table-wrap"><table><thead><tr>'+rep.extraCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
-        rep.extraRows.map(r=>'<tr>'+r.map((cell,i)=>'<td>'+(i===0?'<strong>'+esc(cell)+'</strong>':esc(cell))+'</td>').join('')+'</tr>').join('')+
-      '</tbody></table></div></section>'
-    : '';
+  const extraTablesHtml=(rep.extraTables?.length)
+    ? rep.extraTables.map(t=>
+        '<section class="card extra-card"><div class="extra-card-head"><h2>'+esc(t.title)+'</h2><span class="snapshot-meta">'+esc(rep.kpi1[1])+'</span></div>'+
+        '<div class="table-wrap"><table><thead><tr>'+t.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+          t.rows.map(r=>'<tr>'+r.map((cell,i)=>'<td>'+(i===0?'<strong>'+esc(cell)+'</strong>':esc(cell))+'</td>').join('')+'</tr>').join('')+
+        '</tbody></table></div></section>'
+      ).join('')
+    : (rep.extraRows?.length&&rep.extraCols?.length)
+      ? '<section class="card extra-card"><div class="extra-card-head"><h2>'+esc(rep.extraTitle||'상세 계산 내역')+'</h2><span class="snapshot-meta">'+esc(rep.kpi1[1])+'</span></div>'+
+        '<div class="table-wrap"><table><thead><tr>'+rep.extraCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+          rep.extraRows.map(r=>'<tr>'+r.map((cell,i)=>'<td>'+(i===0?'<strong>'+esc(cell)+'</strong>':esc(cell))+'</td>').join('')+'</tr>').join('')+
+        '</tbody></table></div></section>'
+      : '';
 
   const stdCode=state.stdTab==='json'?rep.standardJson:rep.standardMd;
   const stdSection=(rep.standardMd&&rep.standardJson)
@@ -825,18 +1015,27 @@ function resultsView(){
       '</div></section>'
     : '';
 
+  const footNote=rep.isCloudMl
+    ? 'Cloud Run Python ML 백엔드에서 파일 전체 열을 학습·검증한 결과입니다.'
+    : rep.isReal
+      ? '브라우저 내부에서 직접 계산·변환한 결과입니다. (외부 서버 전송 없음)'
+      : state.caseRef
+        ? '공개 기관 사례 기반 시연 수치입니다.'
+        : '시연용 예시 결과입니다.';
+
   return stepsBar('results')+
     '<div class="result-head"><div class="result-head-title"><h1>'+esc(rep.title)+'</h1>'+badges+'</div>'+topAction+'</div>'+
+    noticeBar+
     '<div class="io-result-grid">'+inputPaneHtml(d)+'<div class="io-result-arrow" aria-hidden="true">→</div>'+outputPane+'</div>'+
-    extraSection+
+    extraTablesHtml+
     stdSection+
     '<details class="fold-box"><summary><span>모델 · 학습 정보 보기</span></summary><div class="fold-body"><div class="detail-grid">'+
-      '<div class="detail-item"><small>적용 모델 · 용도</small><p><strong>'+esc(rep.m.name)+'</strong> — '+esc(rep.m.easy)+'</p></div>'+
+      '<div class="detail-item"><small>적용 모델 · 용도</small><p><strong>'+esc(rep.selectedModelName||rep.m.name)+'</strong> — '+esc(rep.modelReason||rep.m.easy)+'</p></div>'+
       '<div class="detail-item"><small>학습 방식</small><p>'+esc(rep.m.learning)+'</p></div>'+
-      '<div class="detail-item"><small>선택 버전</small><p>'+esc(selVer)+'</p></div>'+
+      '<div class="detail-item"><small>선택 설정</small><p>'+esc(selVer)+'</p></div>'+
     '</div></div></details>'+
     '<div class="result-foot-bar">'+
-      '<span class="result-foot-note">'+(rep.isReal?'브라우저 내부에서 직접 계산·변환한 결과입니다. (외부 서버 전송 없음)':state.caseRef?'공개 기관 사례 기반 시연 수치입니다.':'시연용 예시 결과입니다.')+'</span>'+
+      '<span class="result-foot-note">'+footNote+'</span>'+
       '<div class="source-foot-actions">'+
         '<button type="button" class="primary-button" data-action="go" data-id="home">새 파일 분석</button>'+
         '<button type="button" class="secondary-button" data-action="go" data-id="cases">범정부 사례</button>'+
@@ -872,10 +1071,44 @@ function casesView(){
     }).join('')+'</div>';
 }
 
-/* 5. 파일 준비 기준 — 형식별 기준 + Before/After 비교 + 표준 양식 */
+/* 5. 시연 한계 · 전처리 가이드 — 시연 모델 경계 + 정형/비정형 전처리 기준 + 표준 양식 */
 function guideView(){
   const code=templates[state.guideTab]||templates.md;
-  return '<div class="page-head"><div><h1>AI 입력 파일 준비 기준</h1><p>인식 정확도를 높이기 위한 파일 형식 및 문서 정리 기준</p></div></div>'+
+  return '<div class="page-head"><div><h1>시연 모델 한계 · 전처리 가이드</h1><p>경량 시연 환경의 기술적 범위와 분석 정확도를 높이기 위한 사전 전처리 기준입니다.</p></div></div>'+
+    '<section class="card spec-card">'+
+      '<div class="spec-card-head"><h2>1. 시연 모델 사양 및 한계</h2><span>경량 프로토타입 기준 · 대용량·다중 DB 연계는 본 플랫폼 영역</span></div>'+
+      '<div class="table-wrap"><table class="spec-table"><thead><tr><th>구분</th><th>현재 시연 환경 범위</th><th>한계 및 유의 사항</th></tr></thead><tbody>'+
+        '<tr><td>입력 파일 수 · 용량</td><td>단일 파일 · 최대 15MB</td><td>다중 파일 자동 조인은 미지원입니다. 여러 표(연도별·이종 표)는 사전에 단일 시트로 병합해 올리십시오.</td></tr>'+
+        '<tr><td>표 학습 규모</td><td>최대 15,000행 · LLM 스키마 40열</td><td>15,000행 초과 파일은 최신 15,000행 기준으로 학습하며, 고유값 40개 초과 문자 열(ID 등)은 자동 제외됩니다.</td></tr>'+
+        '<tr><td>경량 ML 범위</td><td>LightGBM · XGBoost · RF · Ridge · ARIMA · ETS · Isolation Forest · K-Means</td><td>기본 하이퍼파라미터 기반 교차검증 비교용입니다. 대규모 딥러닝·정밀 튜닝은 외주 본 플랫폼에서 수행합니다.</td></tr>'+
+        '<tr><td>시계열 · 문서 제약</td><td>단변량 추세 예측 · 문서 앞 6개 섹션(6,000자) Q&A</td><td>외생 변수를 포함한 복합 시계열이나 100쪽 이상 장문 전체 질의응답은 지원하지 않습니다.</td></tr>'+
+        '<tr><td>Gemini 2단계 보안</td><td>원본 미전송 (열 요약·샘플 3행만 전달)</td><td>임의 Python 코드 실행은 차단되며, 사전 정의된 필터·집계·모델 실행 계획(JSON) 범위 내에서만 동작합니다.</td></tr>'+
+        '<tr><td>데이터 보안 범위</td><td>공개 데이터 전용 (공공데이터포털 등)</td><td>사내 기밀·대외비·개인정보·폐지 문서는 업로드하지 마십시오.</td></tr>'+
+      '</tbody></table></div>'+
+    '</section>'+
+    '<div class="prep-grid">'+
+      '<section class="card prep-card">'+
+        '<h2><span class="tag gov">정형 표</span> CSV · Excel 사전 전처리 5원칙</h2>'+
+        '<ul>'+
+          '<li><strong>다중 파일 사전 병합</strong> — 연도·월별 동일 구조 파일은 세로로 합치고, 서로 다른 표는 공통 키·단위를 맞춘 뒤(1:N 표는 먼저 평균·합계 집계) 단일 시트 1개로 정리하십시오.</li>'+
+          '<li><strong>1행 헤더 · 요약행 제거</strong> — 1행은 고유 열 이름으로 두고, 상단 제목줄·중간 소계·합계 행·병합 셀은 삭제하십시오.</li>'+
+          '<li><strong>수치 열 단위 분리</strong> — 단위(원, %, °C, kWh)는 열 이름에 적고 셀에는 숫자만 남기십시오. 결측치는 <code>0</code>으로 채우지 말고 빈칸으로 두십시오.</li>'+
+          '<li><strong>날짜 형식 통일</strong> — 시계열 예측 시 <code>YYYY-MM-DD</code> 또는 <code>YYYY-MM</code> 형식으로 통일하십시오. (동일 일자 중복 행은 평균으로 자동 집계)</li>'+
+          '<li><strong>타깃 누수(Leakage) 열 제거</strong> — 예측 목표와 동일한 의미의 파생 열(예: 합계·사후 판정 코드)이 포함되면 설명력이 비정상적으로 높게 왜곡됩니다.</li>'+
+        '</ul>'+
+        '<div class="prep-example"><strong>권장 열 구성 예</strong><br><code>기준월, 지역, 유종, 평균가격(원), 판매량(L)</code> — 1행 열명 + 단위 표기 + 순수 수치</div>'+
+      '</section>'+
+      '<section class="card prep-card">'+
+        '<h2><span class="tag public">프롬프트 · 문서</span> 지시문 및 문서 입력 요령</h2>'+
+        '<ul>'+
+          '<li><strong>실제 열 이름 그대로 기재</strong> — 지시문에 파일의 정확한 열 이름을 적으면 필터·집계·목표 열 인식 정확도가 크게 높아집니다.</li>'+
+          '<li><strong>지원 지시 범위</strong> — 조건 필터(<code>==, !=, &gt;, &gt;=, &lt;, &lt;=, in, contains</code>), 그룹별 평균·합계·건수 집계, 예측·분류·추세·이상치·군집, 결측치 처리 방식을 조합해 지시할 수 있습니다.</li>'+
+          '<li><strong>문서(HWPX·DOCX·PDF) 2차 정제</strong> — 현행본만 업로드(폐지·초안 제외), 주민번호·연락처 마스킹, 병합 셀 해제, 이미지 캡처 표의 텍스트화 후 입력하십시오.</li>'+
+          '<li><strong>인코딩 확인</strong> — CSV는 UTF-8 또는 CP949(EUC-KR)를 지원하나, 특수문자 깨짐 방지를 위해 UTF-8(BOM 포함) 저장을 권장합니다.</li>'+
+        '</ul>'+
+        '<div class="prep-example"><strong>지시문 작성 예</strong><br><code>지역이 서울인 데이터만 필터링해 유종별 평균가격을 비교하고 핵심 요약을 작성해줘</code></div>'+
+      '</section>'+
+    '</div>'+
     '<div class="traffic-grid">'+
       '<section class="card traffic-card good"><span class="traffic-dot"><i></i>즉시 입력 가능</span><strong>CSV · JSON · MD · TXT</strong><p>구조가 명확해 별도 변환 없이 바로 인식됩니다.</p></section>'+
       '<section class="card traffic-card mid"><span class="traffic-dot"><i></i>표 추출 권장</span><strong>Excel · HTML</strong><p>HTML 파일 업로드 시 표를 CSV로 자동 추출합니다.</p></section>'+
@@ -890,12 +1123,6 @@ function guideView(){
         '<pre class="ba-sample">제목: 2026년 1분기 설비 점검 (현행)\n| 구분 | 우선점검(건) | 관찰필요(건) |\n| 펌프 | 11 | 16 |\n핵심: 가동 2,000h 이상 설비 우선 확인</pre>'+
         '<span class="ba-note">제목·기준일·현행 여부와 단일 구조 표로 정리되어 정확도가 높아집니다.</span></section>'+
     '</div>'+
-    '<section class="card simple-rules"><h2>문서·표 정리 4가지 기준</h2><ol class="rule-list">'+
-      '<li><strong>개인정보·폐지 문서 제외</strong> — 현행 문서만 반영해 구버전 오답을 방지합니다.</li>'+
-      '<li><strong>병합된 표 셀 해제</strong> — 병합 셀은 열·수치 매핑 오류를 유발합니다.</li>'+
-      '<li><strong>쪽번호·머리글·이미지 본문 제거</strong> — 반복 장식을 줄이고 핵심 수치는 텍스트로 기재합니다.</li>'+
-      '<li><strong>정형 표(CSV·Excel)는 1행 열명·단위 통일</strong> — 열 이름과 단위(건, kWh, %)를 일관되게 유지합니다.</li>'+
-    '</ol></section>'+
     '<details class="fold-box"><summary><span>표준 양식 보기 (MD · JSON 복사 및 다운로드)</span></summary><div class="fold-body">'+
       '<div class="code-head"><div class="code-tabs">'+
         '<button type="button" class="filter-pill '+(state.guideTab==='md'?'active':'')+'" data-action="guide-tab" data-id="md">Markdown (.md)</button>'+
@@ -1055,10 +1282,14 @@ async function acceptFile(f){
   if(!f)return;
   const ext=(f.name.includes('.')?f.name.split('.').pop():'').toLowerCase();
   if(!supportedExts.includes(ext)){toast('지원하지 않는 파일 형식입니다.');return;}
-  const d={file:f.name,name:f.name,ext,sample:false,rawFile:f,rawText:'',size:formatBytes(f.size),cols:[],rows:[],tasks:[],textPreview:'',textLength:0,htmlTableExtracted:false,parsedInBrowser:false,docInfo:null};
+  let uploadBlob=null;
+  if(f.size<=12*1024*1024){
+    try{const ab=await f.arrayBuffer();if(seq!==readSeq)return;uploadBlob=new Blob([ab],{type:f.type||'application/octet-stream'});}catch{}
+  }
+  const d={file:f.name,name:f.name,ext,sample:false,rawFile:f,uploadBlob,rawText:'',size:formatBytes(f.size),cols:[],rows:[],tasks:[],textPreview:'',textLength:0,htmlTableExtracted:false,parsedInBrowser:false,docInfo:null};
   if(ext==='csv'){
     try{
-      const res=await readSlice(f);if(seq!==readSeq)return;
+      const res=await readSlice(f,6*1024*1024);if(seq!==readSeq)return;
       let raw=res.text.replace(/^\uFEFF/,'');
       if(res.truncated){const i=raw.lastIndexOf('\n');if(i>0)raw=raw.slice(0,i);}
       d.rawText=raw.slice(0,120000);
@@ -1067,21 +1298,21 @@ async function acceptFile(f){
     }catch(e){toast(e.message||'CSV 파일을 읽지 못했습니다.');return;}
   }else if(ext==='xlsx'&&window.EDEngine){
     try{
-      const buf=await f.arrayBuffer();if(seq!==readSeq)return;
+      const buf=uploadBlob?await uploadBlob.arrayBuffer():await f.arrayBuffer();if(seq!==readSeq)return;
       const parsed=await window.EDEngine.parseXlsx(buf);if(seq!==readSeq)return;
       d.cols=parsed.cols;d.rows=parsed.rows;d.parsedInBrowser=true;
       d.tasks=['classify','predict','forecast','anomaly','cluster'];
     }catch(e){toast(e.message||'Excel(XLSX) 추출에 실패했습니다.');d.tasks=['classify','predict','forecast','anomaly'];}
   }else if(ext==='hwpx'&&window.EDEngine){
     try{
-      const buf=await f.arrayBuffer();if(seq!==readSeq)return;
+      const buf=uploadBlob?await uploadBlob.arrayBuffer():await f.arrayBuffer();if(seq!==readSeq)return;
       const doc=await window.EDEngine.parseHwpx(buf);if(seq!==readSeq)return;
       d.rawText=doc.text.slice(0,120000);d.textLength=doc.text.length;d.textPreview=doc.text.slice(0,2000);
       d.docInfo=doc;d.parsedInBrowser=true;d.tasks=['text'];
     }catch(e){toast(e.message||'HWPX 본문 추출에 실패했습니다.');d.tasks=['text'];}
   }else if(ext==='docx'&&window.EDEngine){
     try{
-      const buf=await f.arrayBuffer();if(seq!==readSeq)return;
+      const buf=uploadBlob?await uploadBlob.arrayBuffer():await f.arrayBuffer();if(seq!==readSeq)return;
       const doc=await window.EDEngine.parseDocx(buf);if(seq!==readSeq)return;
       d.rawText=doc.text.slice(0,120000);d.textLength=doc.text.length;d.textPreview=doc.text.slice(0,2000);
       d.docInfo=doc;d.parsedInBrowser=true;d.tasks=['text'];
@@ -1215,6 +1446,9 @@ function openDataset(d,opts={}){
   state.model=opts.model||taskDefs[state.task].models[0];
   const numCols=window.EDEngine?window.EDEngine.getNumericCols(d):[];
   state.targetCol=numCols.length?window.EDEngine.pickDefaultTargetCol(d,numCols):null;
+  state.prompt='';
+  state.apiResult=null;
+  state.apiDoc=null;
   state.stdTab='md';
   state.showAllModels=false;
   state.result=Boolean(opts.openResults);
@@ -1222,10 +1456,125 @@ function openDataset(d,opts={}){
 }
 
 let timer=null;
-function runDemo(){
-  if(timer)return;
-  content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>분석 진행 중</h2><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
-  timer=setTimeout(()=>{timer=null;state.result=true;go('results');},350);
+let activeAbort=null;
+
+function buildUploadBlob(d){
+  if(d.uploadBlob)return {blob:d.uploadBlob,filename:d.file||'upload.dat'};
+  if(d.rawFile)return {blob:d.rawFile,filename:d.file||d.rawFile.name||'upload.dat'};
+  if(d.cols?.length&&d.rows?.length){
+    const fname=(d.file||'sample.csv').replace(/\.[^.]+$/,'')+'.csv';
+    return {blob:new Blob([toCsv(d.cols,d.rows.slice(0,15000))],{type:'text/csv;charset=utf-8'}),filename:fname};
+  }
+  if(d.rawText||d.textPreview){
+    const fname=(d.file||'document.txt').replace(/\.[^.]+$/,'')+'.txt';
+    return {blob:new Blob([d.rawText||d.textPreview],{type:'text/plain;charset=utf-8'}),filename:fname};
+  }
+  return null;
+}
+
+async function fetchWithRetry(url,opts){
+  try{
+    return await fetch(url,opts);
+  }catch(err){
+    if(err?.name==='AbortError')throw err;
+    await new Promise(r=>setTimeout(r,1200));
+    return await fetch(url,opts);
+  }
+}
+
+async function runDemo(){
+  if(timer||activeAbort)return;
+  const d=state.dataset;
+  if(!d)return;
+  state.apiResult=null;
+  state.apiDoc=null;
+
+  const isTabular=['classify','forecast','anomaly','predict','cluster'].includes(state.task);
+  const isDoc=state.task==='text';
+  const canCallCloud=backendStatus.online&&!state.caseRef&&(isTabular||isDoc);
+
+  if(!canCallCloud){
+    content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>분석 진행 중</h2><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
+    timer=setTimeout(()=>{timer=null;state.result=true;go('results');},350);
+    return;
+  }
+
+  const statusText=isDoc
+    ? 'Python 문서 구조화 엔진 실행 중'
+    : (state.prompt.trim()?'Gemini 2단계 해석 · Python 경량 ML 학습 중':'Python 경량 ML 모델 비교·학습 중');
+  content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>'+esc(statusText)+'</h2><p style="font-size:13px;color:var(--muted);margin-top:8px">파일 전체 열을 검증·학습하고 있습니다. 최대 1분까지 소요될 수 있습니다.</p><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
+
+  const ctrl=new AbortController();
+  activeAbort=ctrl;
+  const timeoutId=setTimeout(()=>ctrl.abort(),75000);
+  try{
+    let res;
+    if(isTabular&&d.cols?.length&&d.rows?.length){
+      const targetName=(Number.isInteger(state.targetCol)&&d.cols?.[state.targetCol])?d.cols[state.targetCol]:'';
+      const csvText=toCsv(d.cols,d.rows.slice(0,15000)).replace(/^\uFEFF/,'');
+      res=await fetchWithRetry(apiBase+'/api/analyze-json',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          filename:(d.file||'data.csv').replace(/\.[^.]+$/,'')+'.csv',
+          csv_text:csvText,
+          prompt:state.prompt||'',
+          task:state.task||'predict',
+          model:state.model||'auto',
+          target_col:targetName,
+          access_code:state.accessCode||''
+        }),
+        signal:ctrl.signal
+      });
+    }else{
+      const upload=buildUploadBlob(d);
+      if(!upload){clearTimeout(timeoutId);activeAbort=null;state.result=true;go('results');return;}
+      if(upload.blob.size>15*1024*1024){
+        throw new Error('파일 크기가 15MB를 초과합니다.');
+      }
+      const fd=new FormData();
+      fd.append('file',upload.blob,upload.filename);
+      fd.append('prompt',state.prompt||'');
+      fd.append('access_code',state.accessCode||'');
+      let endpoint='/api/analyze';
+      if(isDoc){
+        endpoint='/api/document/refine';
+        fd.append('department','미지정');
+      }else{
+        fd.append('task',state.task||'predict');
+        fd.append('model',state.model||'auto');
+        const targetName=(Number.isInteger(state.targetCol)&&d.cols?.[state.targetCol])?d.cols[state.targetCol]:'';
+        fd.append('target_col',targetName);
+      }
+      res=await fetchWithRetry(apiBase+endpoint,{method:'POST',body:fd,signal:ctrl.signal});
+    }
+    clearTimeout(timeoutId);
+    if(activeAbort!==ctrl)return;
+    activeAbort=null;
+    if(!res.ok){
+      let detail='서버 분석 오류 ('+res.status+')';
+      try{const err=await res.json();if(err?.detail)detail=err.detail;}catch{}
+      throw new Error(detail);
+    }
+    const data=await res.json();
+    if(isDoc)state.apiDoc=data;
+    else state.apiResult=data;
+    state.result=true;
+    go('results');
+  }catch(err){
+    clearTimeout(timeoutId);
+    const wasAborted=activeAbort===null||err?.name==='AbortError';
+    activeAbort=null;
+    if(wasAborted&&!ctrl.signal.aborted){return;}
+    if(err?.name==='AbortError'){
+      toast('분석 요청이 취소되었거나 응답 시간을 초과했습니다.');
+      render(true);
+      return;
+    }
+    toast((err?.message||'Cloud Run 호출 실패')+' — 브라우저 계산 결과로 전환합니다.');
+    state.result=true;
+    go('results');
+  }
 }
 
 function toast(msg){
@@ -1242,6 +1591,7 @@ function getPage(){
 
 function render(focus=false){
   if(timer){clearTimeout(timer);timer=null;}
+  if(activeAbort){const c=activeAbort;activeAbort=null;c.abort();}
   const p=getPage();
   document.title=pages[p]+' | Easy Data Analysis';
   const bc=document.querySelector('#breadcrumbs');
@@ -1327,17 +1677,27 @@ function exportChartPng(){
 
 function exportReport(type){
   const d=state.dataset;if(!d)return;
-  const rep=buildResultData(d),total=rep.values.reduce((a,b)=>a+b,0)||1;
+  const rep=buildResultData(d),total=rep.values.reduce((a,b)=>a+Math.max(0,Number(b)||0),0)||1;
   const selVer=getModelVersion(rep.m.id);
+  const modelLabel=rep.selectedModelName||rep.m.name;
   const base=(d.name||d.file||'result').replace(/\.[^.]+$/,'').replace(/[^\w가-힣-]+/g,'_');
   if(type==='md'){
-    const text=['# '+rep.title,'','- 적용 모델: '+rep.m.name+' ('+selVer+')','','| 구분 | 수치 | 비중 |','| --- | ---: | ---: |',...rep.labels.map((l,i)=>'| '+l+' | '+rep.values[i].toLocaleString()+rep.unit+' | '+(rep.values[i]/total*100).toFixed(1)+'% |')].join('\n');
+    const text=[
+      '# '+rep.title,'',
+      '- 적용 모델: '+modelLabel+(rep.isCloudMl?'':' ('+selVer+')'),
+      ...(rep.oneLine?['- 요약: '+rep.oneLine]:[]),
+      '','| 구분 | 수치 | 비중 |','| --- | ---: | ---: |',
+      ...rep.labels.map((l,i)=>'| '+l+' | '+rep.values[i].toLocaleString()+rep.unit+' | '+(Math.max(0,rep.values[i])/total*100).toFixed(1)+'% |')
+    ].join('\n');
     copyText(text,'보고서용 표를 클립보드에 복사했습니다.');
   }else if(type==='csv'){
-    downloadFile(base+'_요약.csv',toCsv(['구분','수치','단위','비중(%)'],rep.labels.map((l,i)=>[l,rep.values[i],rep.unit,(rep.values[i]/total*100).toFixed(1)])),'text/csv;charset=utf-8');
+    downloadFile(base+'_요약.csv',toCsv(['구분','수치','단위','비중(%)'],rep.labels.map((l,i)=>[l,rep.values[i],rep.unit,(Math.max(0,rep.values[i])/total*100).toFixed(1)])),'text/csv;charset=utf-8');
     toast('요약표 CSV를 저장했습니다.');
   }else{
-    downloadFile(base+'_결과.json',JSON.stringify({title:rep.title,file:d.file,model:rep.m.name,version:selVer,computed_in_browser:Boolean(rep.isReal),items:rep.labels.map((l,i)=>({label:l,value:rep.values[i],unit:rep.unit,share_pct:Number((rep.values[i]/total*100).toFixed(1))}))},null,2),'application/json;charset=utf-8');
+    const payload=state.apiResult
+      ? state.apiResult
+      : {title:rep.title,file:d.file,model:modelLabel,version:selVer,computed_in_browser:Boolean(rep.isReal),items:rep.labels.map((l,i)=>({label:l,value:rep.values[i],unit:rep.unit,share_pct:Number((Math.max(0,rep.values[i])/total*100).toFixed(1))}))};
+    downloadFile(base+'_결과.json',JSON.stringify(payload,null,2),'application/json;charset=utf-8');
     toast('데이터 레이크용 JSON을 저장했습니다.');
   }
 }
@@ -1348,15 +1708,22 @@ document.addEventListener('click',e=>{
   switch(a){
     case 'choose-file':document.querySelector('#local-file')?.click();break;
     case 'sample':{const s=sampleDefs.find(x=>x.id===id);if(s)openDataset({...s});break;}
-    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.showAllModels=false;state.targetCol=null;go('home');break;
+    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.apiResult=null;state.apiDoc=null;state.prompt='';state.showAllModels=false;state.targetCol=null;go('home');break;
     case 'go':go(id);break;
-    case 'pick-task':state.task=id;state.model=taskDefs[id].models[0];state.showAllModels=false;state.result=false;render();break;
-    case 'pick-target-col':state.targetCol=Number(b.dataset.col);state.result=false;render();break;
-    case 'pick-model':state.model=id;state.result=false;render();break;
+    case 'help-go-guide':document.querySelector('#help-dialog')?.close();go('guide');break;
+    case 'pick-task':state.task=id;state.model=taskDefs[id].models[0];state.showAllModels=false;state.result=false;state.apiResult=null;state.apiDoc=null;render();break;
+    case 'pick-target-col':state.targetCol=Number(b.dataset.col);state.result=false;state.apiResult=null;render();break;
+    case 'pick-model':state.model=id;state.result=false;state.apiResult=null;render();break;
     case 'toggle-more-models':state.showAllModels=!state.showAllModels;render();break;
     case 'pick-version':state.modelVersions[state.model]=b.dataset.ver;state.result=false;render();break;
+    case 'use-prompt-chip':{
+      state.prompt=b.dataset.text||'';
+      const ta=document.querySelector('#prompt-input');
+      if(ta){ta.value=state.prompt;ta.focus();}
+      break;
+    }
     case 'run-demo':runDemo();break;
-    case 'cancel-demo':render(true);break;
+    case 'cancel-demo':if(activeAbort){const c=activeAbort;activeAbort=null;c.abort();}render(true);break;
     case 'case-filter':state.caseFilter=id;render();break;
     case 'open-case':{
       const c=publicCases.find(x=>x.id===id);if(!c)break;
@@ -1414,10 +1781,16 @@ document.addEventListener('change',e=>{
   }else if(e.target.dataset.targetCol){
     state.targetCol=Number(e.target.value);
     state.result=false;
+    state.apiResult=null;
   }
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='model-search'){state.query=e.target.value;state.modelFilter='전체';refreshModels();}
+  else if(e.target.id==='prompt-input'){state.prompt=e.target.value;}
+  else if(e.target.id==='access-code-input'){
+    state.accessCode=e.target.value;
+    try{sessionStorage.setItem('eda_team_code',state.accessCode);}catch{}
+  }
 });
 window.addEventListener('hashchange',()=>{closeNav();render(true);});
 const dlg=document.querySelector('#help-dialog');
@@ -1438,3 +1811,4 @@ document.addEventListener('click',e=>{if(!e.target.closest('#sidebar')&&!e.targe
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.querySelector('#sidebar').classList.contains('open'))closeNav();});
 
 render();
+checkBackend();
