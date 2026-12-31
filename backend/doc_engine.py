@@ -283,3 +283,145 @@ def refine_document(
         standard_md="\n".join(md),
         used_llm=bool(extra_qa),
     )
+
+
+def refine_documents_bundle(
+    items: list[tuple[str, bytes]],
+    department: str = "미지정",
+) -> KnowledgeDoc:
+    if not items:
+        raise ValueError("분석할 문서 파일이 없습니다.")
+    if len(items) == 1:
+        return refine_document(items[0][0], items[0][1], department=department)
+
+    docs: list[KnowledgeDoc] = []
+    for fname, raw in items[:10]:
+        try:
+            docs.append(refine_document(fname, raw, department=department))
+        except Exception as exc:
+            # Keep partial bundle resilient if one file fails to extract
+            docs.append(
+                KnowledgeDoc(
+                    metadata=DocMetadata(
+                        doc_id=f"DOC-ERR-{len(docs)+1:02d}",
+                        title=fname,
+                        department=department,
+                        effective_date=dt.date.today().isoformat(),
+                        status="active",
+                        security_grade="public",
+                        source_file=fname,
+                    ),
+                    quality_gate=QualityGate(
+                        is_active_version=True,
+                        pii_detected=False,
+                        pii_count=0,
+                        merged_cells_remaining=0,
+                        sensitive_keyword_hits=0,
+                        ready_for_ai=False,
+                    ),
+                    sections=[
+                        DocSection(
+                            section_id="S-01",
+                            section_path=fname,
+                            content=f"(파일 추출 오류: {exc})",
+                        )
+                    ],
+                    tables=[],
+                    qa_pairs=[],
+                    standard_md="",
+                    used_llm=False,
+                )
+            )
+
+    sections: list[DocSection] = []
+    tables: list[NormalizedTable] = []
+    pii_total = 0
+    merged_total = 0
+    sens_total = 0
+    all_active = True
+
+    for d_idx, doc in enumerate(docs, 1):
+        g = doc.quality_gate
+        pii_total += g.pii_count
+        merged_total += g.merged_cells_remaining
+        sens_total += g.sensitive_keyword_hits
+        if not g.is_active_version:
+            all_active = False
+        for s in doc.sections:
+            if len(sections) >= 40:
+                break
+            sections.append(
+                DocSection(
+                    section_id=f"S-{len(sections)+1:02d}",
+                    section_path=f"[문서 {d_idx}] {doc.metadata.source_file} > {s.section_path}",
+                    content=s.content,
+                    keywords=s.keywords,
+                )
+            )
+        for t in doc.tables:
+            if len(tables) >= 12:
+                break
+            tables.append(
+                NormalizedTable(
+                    table_id=f"T-{len(tables)+1:02d}",
+                    summary=f"[문서 {d_idx}] {doc.metadata.source_file} · {t.summary}",
+                    headers=t.headers,
+                    rows=t.rows,
+                )
+            )
+
+    first_title = docs[0].metadata.title
+    bundle_title = f"{first_title} 외 {len(docs) - 1}건 통합 문서"
+    ready = all_active and pii_total == 0 and merged_total == 0 and sens_total == 0
+    gate = QualityGate(
+        is_active_version=all_active,
+        pii_detected=(pii_total > 0),
+        pii_count=pii_total,
+        merged_cells_remaining=merged_total,
+        sensitive_keyword_hits=sens_total,
+        ready_for_ai=ready,
+    )
+    meta = DocMetadata(
+        doc_id=f"DOC-BUNDLE-{dt.date.today().strftime('%Y%m%d')}-{len(docs):02d}",
+        title=bundle_title,
+        department=department,
+        effective_date=dt.date.today().isoformat(),
+        status="active" if all_active else "draft",
+        security_grade="restricted" if sens_total > 0 else "public",
+        source_file=", ".join(d.metadata.source_file for d in docs),
+    )
+
+    md = [
+        "---",
+        f"문서번호: {meta.doc_id}",
+        f"문서명: {meta.title}",
+        f"포함문서수: {len(docs)}건",
+        f"포함파일: {meta.source_file}",
+        f"소관부서: {meta.department}",
+        f"AI적재승인: {'Y' if gate.ready_for_ai else 'N'}",
+        "---",
+        "",
+    ]
+    for s in sections[:30]:
+        md.append(f"## [{s.section_id}] {s.section_path}")
+        md.append(s.content)
+        if s.keywords:
+            md.append(f"- 키워드: {', '.join(s.keywords)}")
+        md.append("")
+    for t in tables:
+        md.append(f"### [{t.table_id}] {t.summary}")
+        md.append("| " + " | ".join(t.headers) + " |")
+        md.append("| " + " | ".join(["---"] * len(t.headers)) + " |")
+        for r in t.rows[:15]:
+            md.append("| " + " | ".join(r) + " |")
+        md.append("")
+
+    return KnowledgeDoc(
+        metadata=meta,
+        quality_gate=gate,
+        sections=sections,
+        tables=tables,
+        qa_pairs=[],
+        standard_md="\n".join(md),
+        used_llm=False,
+    )

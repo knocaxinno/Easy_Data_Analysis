@@ -138,11 +138,23 @@ a.step-pill:hover{background:var(--surface-sub)}
 
 /* Step 2 — FabriX Builder Layout */
 .file-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 18px;margin-bottom:16px;flex-wrap:wrap;background:var(--surface-sub);border-color:var(--line-soft)}
-.file-info{display:flex;align-items:center;gap:12px;min-width:0}
+.file-info{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
 .ext-badge{min-width:44px;height:40px;padding:0 8px;border-radius:9px;background:#fff;border:1px solid var(--line);color:var(--blue);font-weight:750;font-size:11.5px;display:grid;place-content:center;flex:none}
 .file-info strong{display:block;font-size:15px;overflow-wrap:anywhere}
 .file-info small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
 .file-actions{display:flex;gap:8px;flex-wrap:wrap}
+.file-list-fold{width:100%;margin-top:4px;padding-top:8px;border-top:1px dashed var(--line)}
+.file-list-fold summary{cursor:pointer;font-size:12.5px;font-weight:650;color:var(--blue);display:inline-flex;align-items:center;gap:5px;list-style:none}
+.file-list-fold summary::-webkit-details-marker{display:none}
+.file-list-fold summary::after{content:'▾';font-size:11px;transition:transform .15s}
+.file-list-fold[open] summary::after{transform:rotate(180deg)}
+.file-list-ul{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px;max-height:112px;overflow-y:auto}
+.file-list-item{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:#fff;border:1px solid var(--line);font-size:12px;color:var(--ink);max-width:280px}
+.file-list-item .fl-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.file-list-item .fl-meta{font-size:11px;color:var(--muted);white-space:nowrap}
+.file-list-item.excluded{opacity:.65;border-style:dashed}
+.file-list-item .fl-tag{font-size:10.5px;font-weight:700;padding:1px 5px;border-radius:4px;background:var(--blue-soft);color:var(--blue);white-space:nowrap}
+.file-list-item.excluded .fl-tag{background:#f3f4f6;color:var(--muted)}
 
 .fabrix-section{margin-bottom:24px}
 .fabrix-sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
@@ -209,10 +221,17 @@ a.step-pill:hover{background:var(--surface-sub)}
 @keyframes refineCardIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @keyframes tokenMorphIn{0%{opacity:0;background:#2580f7;color:#fff;border-color:#2580f7;box-shadow:0 0 0 4px rgba(37,128,247,.22)}65%{opacity:1;background:#d6e8ff;color:#144999;box-shadow:0 0 0 2px rgba(37,128,247,.12)}100%{opacity:1;background:#e8f2ff;color:#144999;border-color:#b6d4fe;box-shadow:none}}
 @keyframes diffSwapIn{from{opacity:0;transform:translateX(-6px) scale(.96)}to{opacity:1;transform:translateX(0) scale(1)}}
-.prompt-input-row{display:flex;gap:8px;align-items:flex-end}
-.prompt-textarea{flex:1;width:100%;min-height:46px;max-height:120px;resize:vertical;padding:10px 12px;border:1px solid #d5dde8;border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-size:13.5px;line-height:1.45}
+.prompt-input-row{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.prompt-textarea{flex:1;min-width:220px;width:100%;min-height:46px;max-height:120px;resize:vertical;padding:10px 12px;border:1px solid #d5dde8;border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-size:13.5px;line-height:1.45}
 .prompt-textarea:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,128,247,.12)}
 .prompt-send-btn{min-height:44px;padding:0 16px;white-space:nowrap;flex-shrink:0}
+.refine-btn-group{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+.help-tip-wrap{position:relative;display:inline-flex;align-items:center}
+.help-tip-btn{width:26px;height:26px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:var(--muted);font-size:12.5px;font-weight:750;display:grid;place-content:center;cursor:pointer;padding:0;transition:all .12s}
+.help-tip-btn:hover,.help-tip-wrap.open .help-tip-btn{border-color:var(--blue);color:var(--blue);background:var(--blue-soft)}
+.help-tip-pop{position:absolute;right:0;bottom:calc(100% + 8px);width:260px;padding:10px 12px;border-radius:10px;background:#191f28;color:#f8fafc;font-size:12px;line-height:1.5;word-break:keep-all;box-shadow:0 8px 24px rgba(15,23,42,.24);opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity .14s,transform .14s,visibility .14s;z-index:30;pointer-events:none}
+.help-tip-pop strong{display:block;color:#93c5fd;font-size:11.5px;margin-bottom:3px}
+.help-tip-wrap:hover .help-tip-pop,.help-tip-wrap:focus-within .help-tip-pop,.help-tip-wrap.open .help-tip-pop{opacity:1;visibility:visible;transform:translateY(0);pointer-events:auto}
 .prompt-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .prompt-chip-label{font-size:11.5px;font-weight:650;color:var(--muted);margin-right:2px}
 .prompt-chip{border:1px solid #d5e2f5;background:#fff;color:var(--ink-sub);border-radius:999px;padding:4px 11px;font-size:12px;font-weight:600;transition:all .12s;cursor:pointer}

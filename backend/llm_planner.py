@@ -411,7 +411,8 @@ def generate_query_code(
         "     'metrics': {'핵심지표명': 값},\n"
         "     'summary': '질문에 대한 직접 답변 2~4문장 (실제 국가명/지역명·구간·확정 수치 포함, 칭찬·감탄·추상적 권고 금지)'\n"
         "   }\n"
-        "7) 마크다운 설명 없이 오직 실행 가능한 Python 코드만 출력하십시오."
+        "7) 마크다운 설명 없이 오직 실행 가능한 Python 코드만 출력하십시오.\n"
+        "8) 코드는 반드시 75줄 이내로 간결하게 작성하고, 불필요한 주석이나 긴 한 줄 삼항연산자(`a if cond else b`) 중첩을 피하십시오."
     )
     user_payload: dict[str, Any] = {
         "user_prompt": prompt.strip()[:800],
@@ -419,7 +420,10 @@ def generate_query_code(
         **compact,
     }
     if prev_error:
-        user_payload["previous_execution_error_to_fix"] = prev_error[:500]
+        user_payload["previous_execution_error_to_fix"] = (
+            prev_error[:500]
+            + " (이전 코드가 너무 길거나 문법 오류가 발생했습니다. 반드시 55줄 이내의 단순한 if/else 구문으로 간결하게 다시 작성하십시오.)"
+        )
 
     try:
         resp, _ = _generate_with_fallback(
@@ -429,11 +433,20 @@ def generate_query_code(
             {
                 "system_instruction": sys_msg,
                 "temperature": 0.05,
-                "max_output_tokens": 2600,
+                "max_output_tokens": 6000,
             },
             limit_thinking=True,
         )
         code = (resp.text or "").strip()
+        # Detect MAX_TOKENS truncation explicitly so retry rewrites more concisely
+        try:
+            cands = getattr(resp, "candidates", None) or []
+            if cands:
+                fr = str(getattr(cands[0], "finish_reason", "") or "")
+                if "MAX_TOKENS" in fr.upper():
+                    return "", False, "코드 출력 길이 초과(MAX_TOKENS)로 중간 절단됨"
+        except Exception:
+            pass
         if not code:
             return "", False, "빈 코드 반환"
         return code, True, ""

@@ -462,6 +462,11 @@ let state = {
   promptChat:[],
   refiningPrompt:false,
   followupInput:'',
+  followupRefined:'',
+  followupTechSpec:'',
+  followupReplacements:[],
+  followupReply:'',
+  refiningFollowup:false,
   queryHistory:[],
   accessCode:savedAccessCode,
   apiResult:null,
@@ -575,13 +580,13 @@ function homeView(){
       resume+
       '<div id="dropzone" class="dropzone">'+
         '<div class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg></div>'+
-        '<strong>파일 1개 또는 여러 개를 끌어다 놓거나 선택하십시오</strong>'+
+        '<strong>파일을 끌어다 놓으세요</strong>'+
         '<p class="sub">CSV · Excel(XLSX) · HWPX · DOCX · HTML · JSON · MD · TXT · PDF · 이미지 · 음성</p>'+
         '<button type="button" class="primary-button big" data-action="choose-file">파일 선택</button>'+
         '<input type="file" id="local-file" class="file-input" multiple accept="'+supportedExts.map(e=>'.'+e).join(',')+'" aria-label="파일 선택" tabindex="-1">'+
       '</div>'+
       '<div class="guide-link-strip">'+
-        '<span>공개 데이터 전용 · 다중 표 파일 자동 병합 지원 (최대 15MB · 표 15,000행 학습)</span>'+
+        '<span>공개 데이터 전용 · 표·문서 다중 파일 업로드 지원 (최대 15MB · 표 15,000행 학습)</span>'+
         '<button type="button" class="text-button" data-action="go" data-id="guide">시연 한계 · 전처리 가이드 →</button>'+
       '</div>'+
     '</div>';
@@ -594,25 +599,123 @@ function fileKind(d){
   return {label:'문서형 · 검색/요약',cls:'doc'};
 }
 
+function refineHelpTipHtml(){
+  return '<span class="help-tip-wrap">'+
+    '<button type="button" class="help-tip-btn" data-action="toggle-help-tip" aria-label="AI 다듬기 설명 보기">?</button>'+
+    '<span class="help-tip-pop" role="tooltip"><strong>AI 다듬기가 필요한 이유</strong>짧거나 모호하게 적은 요청을 파일의 실제 항목에 맞춰 AI가 알기 쉽게 정리해 줍니다. 요청이 구체적일수록 분석 정확도가 높아집니다.</span>'+
+  '</span>';
+}
+
+function fileListFoldHtml(d){
+  const list=d?.sourceFiles;
+  if(!Array.isArray(list)||list.length<=1)return '';
+  const incCount=list.filter(f=>f.included!==false).length;
+  return '<details class="file-list-fold">'+
+    '<summary>선택된 파일 '+list.length+'개 보기'+(incCount<list.length?' ('+incCount+'개 반영)':'')+'</summary>'+
+    '<ul class="file-list-ul">'+list.map(f=>
+      '<li class="file-list-item'+(f.included===false?' excluded':'')+'" title="'+esc(f.name)+(f.note?' — '+esc(f.note):'')+'">'+
+        '<span class="fl-name">'+esc(f.name)+'</span>'+
+        (f.size?'<span class="fl-meta">'+esc(f.size)+'</span>':'')+
+        (f.included===false?'<span class="fl-tag">미반영</span>':'')+
+      '</li>'
+    ).join('')+'</ul>'+
+  '</details>';
+}
+
+function detectCleanTabularForStarters(d){
+  let cols=(d.cols||[]).map(c=>String(c||'').trim());
+  let rows=d.rows||[];
+  const isGeneric=c=>!c||/^열\s*\d+$|^unnamed/i.test(c);
+  if(cols.length>=2&&cols.filter(isGeneric).length>=Math.ceil(cols.length*0.45)&&rows.length>=2){
+    let bestIdx=-1,bestScore=0;
+    for(let i=0;i<Math.min(6,rows.length-1);i++){
+      const r=rows[i]||[];
+      const vals=r.map(v=>String(v||'').trim()).filter(v=>v&&v.length<=30&&csvNumber(v)===null);
+      if(vals.length>=Math.max(2,Math.ceil(cols.length*0.4))&&vals.length>bestScore){
+        bestScore=vals.length;bestIdx=i;
+      }
+    }
+    if(bestIdx>=0){
+      cols=(rows[bestIdx]||[]).map((v,idx)=>String(v||'').trim()||cols[idx]||'항목'+(idx+1));
+      rows=rows.slice(bestIdx+1);
+    }
+  }
+  const sampleRows=rows.slice(0,40);
+  const numCols=[];
+  const catCols=[];
+  cols.forEach((label,i)=>{
+    if(isGeneric(label))return;
+    const vals=sampleRows.map(r=>String(r?.[i]??'').trim()).filter(Boolean);
+    if(!vals.length)return;
+    const numCount=vals.filter(v=>csvNumber(v)!==null).length;
+    if(numCount>=Math.max(2,Math.ceil(vals.length*0.65))){
+      if(!/^(연도|년도|년|번호|순번|no|id)$/i.test(label))numCols.push({label,i});
+    }else if(!/^(id|no|번호|순번|코드|비고)$/i.test(label)){
+      const uniq=[...new Set(vals.filter(v=>v.length>=2&&v.length<=20))];
+      catCols.push({label,i,sample:uniq[0]||'',uniqCount:uniq.length});
+    }
+  });
+  return {cols,numCols,catCols};
+}
+
 function buildDynamicStarters(d){
-  if(!d?.cols?.length)return [];
-  const cols=d.cols;
-  const first=cols[0]||'기준';
-  const numCols=window.EDEngine?window.EDEngine.getNumericCols(d):[];
-  const isWideTime=/연도|년도|년|월|일자|기간|date|year/i.test(first)&&numCols.length>=6;
-  if(isWideTime){
+  if(!d)return [];
+  if(!d.cols?.length||state.task==='text'){
+    const multi=d.sourceFiles?.length>1;
+    const h=(d.docInfo?.headings||[]).find(x=>String(x||'').trim().length>=3);
+    if(multi){
+      return [
+        '업로드한 '+d.sourceFiles.length+'개 문서의 핵심 내용을 문서별로 비교 정리해줘',
+        '문서들 사이의 공통 항목과 차이점만 추려줘',
+        '전체 문서에서 주요 수치와 후속 조치 사항만 요약해줘'
+      ];
+    }
     return [
-      first+'별로 전체 평균 대비 30% 이상 낮은 항목 찾아줘',
-      '3년 단위로 묶어서 변동 폭이 가장 큰 상위 10개 항목 찾아줘',
-      '최근 '+first+' 기준 상위 10개 항목 비교해줘'
+      h?'"'+String(h).trim().slice(0,18)+'" 중심으로 핵심 내용을 5줄로 요약해줘':'이 문서의 핵심 결론과 주요 수치를 5줄로 요약해줘',
+      '문서 안의 표와 주요 항목을 한눈에 비교 정리해줘',
+      '검토가 필요한 핵심 쟁점과 후속 조치만 추려줘'
     ];
   }
-  const numName=(numCols[numCols.length-1]?.label)||cols[cols.length-1]||'수치';
-  const catCol=cols.find((c,i)=>i!==(numCols[numCols.length-1]?.i)&&!/id|번호|코드/i.test(c))||first;
+  const {cols,numCols,catCols}=detectCleanTabularForStarters(d);
+  const first=cols.find(c=>c&&!/^열\s*\d+$|^unnamed/i.test(c))||cols[0]||'항목';
+  const isWideTime=/연도|년도|년|월|일자|기간|date|year/i.test(first)&&numCols.length>=6;
+  if(isWideTime){
+    const pickEntity=numCols[0]?.label||'주요 항목';
+    return [
+      first+'별로 전체 평균보다 30% 이상 낮은 항목 찾아줘',
+      '3년 단위로 묶어서 변동 폭이 가장 큰 상위 10개 항목 찾아줘',
+      '최근 '+first+' 기준 '+pickEntity+' 등 상위 10개 항목 비교해줘'
+    ];
+  }
+  const numName=numCols[numCols.length-1]?.label||'';
+  const catBest=catCols.find(c=>c.uniqCount>=2&&c.uniqCount<=20)||catCols[0]||null;
+  const catCol=catBest?.label||first;
+  const catSample=catBest?.sample||'';
+  if(numName&&catBest){
+    return [
+      catCol+'별 '+numName+' 비교하고 상위 5개 뽑아줘',
+      catSample?(catCol+' 중 "'+catSample+'" 관련 항목만 추려서 '+numName+' 순으로 정리해줘'):(numName+' 기준 평균과 크게 차이나는 특이 항목 찾아줘'),
+      numName+' 기준 가장 높거나 낮은 항목과 특징을 요약해줘'
+    ];
+  }
+  if(catBest){
+    return [
+      catSample?('"'+catSample+'" 관련 항목만 추려서 정리해줘'):(catCol+'별로 항목을 나누어 정리해줘'),
+      catCol+'별 건수와 비중을 비교해줘',
+      '핵심 주제별로 주요 항목과 특징을 요약해줘'
+    ];
+  }
+  if(numName){
+    return [
+      numName+' 기준 상위 10개와 하위 5개 항목 비교해줘',
+      numName+' 기준 전체 평균 대비 크게 튀는 항목 찾아줘',
+      '전체 데이터의 핵심 패턴과 요약 정리해줘'
+    ];
+  }
   return [
-    catCol+'별 '+numName+' 평균 비교하고 상위 5개 뽑아줘',
-    numName+'이 전체 평균 대비 30% 이상 차이나는 항목 찾아줘',
-    '전체 데이터에서 특이 변동이 큰 항목과 원인 요약해줘'
+    '전체 데이터의 핵심 항목과 구성을 한눈에 요약해줘',
+    '중요도나 비중이 높은 주요 항목만 추려줘',
+    '특이하거나 확인이 필요한 항목을 찾아줘'
   ];
 }
 
@@ -750,12 +853,15 @@ function setupView(){
     : '';
   const promptSection=backendStatus.online
     ? '<section class="fabrix-section">'+
-        '<div class="fabrix-sec-head"><h2>직접 요청</h2>'+codeBox+'</div>'+
+        '<div class="fabrix-sec-head"><h2>직접 요청하기</h2>'+codeBox+'</div>'+
         '<div class="prompt-box">'+
           '<div id="prompt-assistant-stage">'+renderPromptChatInner()+'</div>'+
           '<div class="prompt-input-row">'+
             '<textarea id="prompt-input" class="prompt-textarea" rows="2" placeholder="예: 3년씩 묶어서 유독 튀는 나라들 찾아줘 (원하는 조건을 자유롭게 입력)">'+esc(state.prompt)+'</textarea>'+
-            '<button type="button" class="secondary-button prompt-send-btn" data-action="refine-prompt">AI 다듬기</button>'+
+            '<div class="refine-btn-group">'+
+              '<button type="button" class="secondary-button prompt-send-btn" data-action="refine-prompt">AI 다듬기</button>'+
+              refineHelpTipHtml()+
+            '</div>'+
           '</div>'+
           starterHtml+
         '</div>'+
@@ -764,10 +870,10 @@ function setupView(){
 
   return stepsBar('setup')+
     '<section class="card file-bar"><div class="file-info"><span class="ext-badge">'+esc(d.ext.toUpperCase())+'</span><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>'+esc(d.name||d.file)+'</strong><span class="kind-badge '+kind.cls+'">'+esc(kind.label)+'</span></div><small>'+esc(meta||'준비 완료')+'</small></div></div>'+
-    '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">미리보기</button></div></section>'+
+    '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">미리보기</button></div>'+fileListFoldHtml(d)+'</section>'+
     tip+
     '<section class="fabrix-section">'+
-      '<div class="fabrix-sec-head"><h2>분석 항목<span class="req-star">*</span></h2></div>'+
+      '<div class="fabrix-sec-head"><h2>무엇을 분석할까요?<span class="req-star">*</span></h2></div>'+
       '<div class="question-grid">'+tasks.map(t=>'<button type="button" class="q-card" data-action="pick-task" data-id="'+t+'" aria-pressed="'+(t===state.task)+'">'+
         '<span class="tile-icon" aria-hidden="true">'+(taskIcons[t]||taskIcons.classify)+'</span>'+
         '<strong>'+esc(taskDefs[t].label)+'</strong>'+
@@ -1045,7 +1151,7 @@ function buildResultData(d){
 }
 
 function resultFileBarHtml(d){
-  const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':''].filter(Boolean).join(' · ');
+  const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':'',d.mergedCount>1?d.mergedCount+'개 파일 포함':''].filter(Boolean).join(' · ');
   const actions=['<button type="button" class="mini-btn" data-action="view-source">원본 전체 보기</button>'];
   if(d.rawFile){
     actions.push('<button type="button" class="mini-btn" data-action="open-raw-file">원본 열기 ↗</button>');
@@ -1060,7 +1166,31 @@ function resultFileBarHtml(d){
       (meta?'<span class="snapshot-meta">'+esc(meta)+'</span>':'')+
     '</div>'+
     '<div class="result-file-actions">'+actions.join('')+'</div>'+
+    fileListFoldHtml(d)+
   '</section>';
+}
+
+function renderFollowupRefineInner(){
+  if(state.refiningFollowup){
+    return '<div class="refined-card"><div class="refined-head"><span class="refined-label">AI 요청 다듬는 중...</span></div><div class="refined-status">현재 분석 결과에 맞춰 추가 질의를 정리하고 있습니다.</div></div>';
+  }
+  if(!state.followupRefined)return '';
+  const diffs=(state.followupReplacements||[]).filter(r=>r&&r.before&&r.after);
+  const diffStrip=diffs.length
+    ? '<div class="refined-diffs">'+diffs.map((r,i)=>
+        '<span class="diff-pill" style="--i:'+i+'"><span class="diff-before">'+esc(r.before)+'</span><span class="diff-arrow" aria-hidden="true">→</span><span class="diff-after">'+esc(r.after)+'</span></span>'
+      ).join('')+'</div>'
+    : '';
+  const replyLine=state.followupReply?'<div class="followup-context">'+esc(state.followupReply)+'</div>':'';
+  return '<div class="refined-card">'+
+    '<div class="refined-head">'+
+      '<span class="refined-label">다듬어진 추가 질의</span>'+
+      '<button type="button" class="text-button" data-action="clear-followup-refine" style="font-size:12px">초기화</button>'+
+    '</div>'+
+    replyLine+
+    '<div class="refined-text">'+highlightRefinedPrompt(state.followupRefined,diffs)+'</div>'+
+    diffStrip+
+  '</div>';
 }
 
 /* 3. 결과 화면 — [상단: 입력 파일 1줄 요약 바] + [전체 폭: 분석 결과(요약 · 차트 · 표)] */
@@ -1179,9 +1309,14 @@ function resultsView(){
     ? '<section class="card followup-card">'+
         '<div class="followup-head"><h2>추가 질의 <span style="font-weight:500;color:var(--muted);font-size:12.5px">(현재 결과에서 이어서 묻기)</span></h2></div>'+
         historyPills+
+        '<div id="followup-refine-stage">'+renderFollowupRefineInner()+'</div>'+
         '<div class="prompt-input-row">'+
-          '<textarea id="followup-input" class="prompt-textarea" rows="1" placeholder="예: 최근 5년(2021~2025)만 다시 뽑아줘 / 상위 5개 항목만 비교해줘 (Enter로 실행)">'+esc(state.followupInput)+'</textarea>'+
-          '<button type="button" class="primary-button prompt-send-btn" data-action="run-followup">추가 질의</button>'+
+          '<textarea id="followup-input" class="prompt-textarea" rows="1" placeholder="예: 최근 5년(2021~2025)만 다시 뽑아줘 / 상위 5개 항목만 비교해줘">'+esc(state.followupInput)+'</textarea>'+
+          '<div class="refine-btn-group">'+
+            '<button type="button" class="secondary-button prompt-send-btn" data-action="refine-followup">AI 다듬기</button>'+
+            refineHelpTipHtml()+
+            '<button type="button" class="primary-button prompt-send-btn" data-action="run-followup">추가 질의</button>'+
+          '</div>'+
         '</div>'+
       '</section>'
     : '';
@@ -1456,7 +1591,7 @@ function extractHtmlTable(html){
 }
 
 let readSeq=0;
-async function acceptFile(f){
+async function acceptFile(f,extraSourceFiles=null){
   const seq=++readSeq;
   if(!f)return;
   const ext=(f.name.includes('.')?f.name.split('.').pop():'').toLowerCase();
@@ -1465,7 +1600,10 @@ async function acceptFile(f){
   if(f.size<=12*1024*1024){
     try{const ab=await f.arrayBuffer();if(seq!==readSeq)return;uploadBlob=new Blob([ab],{type:f.type||'application/octet-stream'});}catch{}
   }
-  const d={file:f.name,name:f.name,ext,sample:false,rawFile:f,uploadBlob,rawText:'',size:formatBytes(f.size),cols:[],rows:[],tasks:[],textPreview:'',textLength:0,htmlTableExtracted:false,parsedInBrowser:false,docInfo:null};
+  const sourceFiles=Array.isArray(extraSourceFiles)&&extraSourceFiles.length
+    ? extraSourceFiles
+    : [{name:f.name,size:formatBytes(f.size),ext,included:true}];
+  const d={file:f.name,name:f.name,ext,sample:false,rawFile:f,rawFiles:[f],sourceFiles,uploadBlob,rawText:'',size:formatBytes(f.size),cols:[],rows:[],tasks:[],textPreview:'',textLength:0,htmlTableExtracted:false,parsedInBrowser:false,docInfo:null};
   if(ext==='csv'){
     try{
       const res=await readSlice(f,6*1024*1024);if(seq!==readSeq)return;
@@ -1529,7 +1667,9 @@ async function acceptFile(f){
   else if(['wav','mp3','m4a'].includes(ext))d.tasks=['audio'];
   else d.tasks=['text'];
   openDataset(d);
-  toast(d.htmlTableExtracted?'HTML 표를 추출했습니다.':d.parsedInBrowser?ext.toUpperCase()+' 파일을 브라우저에서 추출했습니다.':'파일을 불러왔습니다.');
+  if(!extraSourceFiles){
+    toast(d.htmlTableExtracted?'HTML 표를 추출했습니다.':d.parsedInBrowser?ext.toUpperCase()+' 파일을 브라우저에서 추출했습니다.':'파일을 불러왔습니다.');
+  }
 }
 
 async function parseTabularForMerge(f){
@@ -1540,14 +1680,38 @@ async function parseTabularForMerge(f){
     if(res.truncated){const i=raw.lastIndexOf('\n');if(i>0)raw=raw.slice(0,i);}
     const rows=parseCsv(raw);
     const cols=rows.shift().map((c,i)=>c||'열 '+(i+1));
-    return {file:f.name,size:f.size,cols,rows};
+    return {file:f.name,size:f.size,ext,cols,rows};
   }
   if(ext==='xlsx'&&window.EDEngine){
     const buf=await f.arrayBuffer();
     const parsed=await window.EDEngine.parseXlsx(buf);
-    return {file:f.name,size:f.size,cols:parsed.cols,rows:parsed.rows};
+    return {file:f.name,size:f.size,ext,cols:parsed.cols,rows:parsed.rows};
   }
   return null;
+}
+
+async function parseDocSnippetForBundle(f){
+  const ext=(f.name.includes('.')?f.name.split('.').pop():'').toLowerCase();
+  try{
+    if(ext==='hwpx'&&window.EDEngine){
+      const doc=await window.EDEngine.parseHwpx(await f.arrayBuffer());
+      return {text:doc.text||'',headings:doc.headings||[],tables:doc.tables||[],mergedCells:doc.mergedCells||0};
+    }
+    if(ext==='docx'&&window.EDEngine){
+      const doc=await window.EDEngine.parseDocx(await f.arrayBuffer());
+      return {text:doc.text||'',headings:doc.headings||[],tables:doc.tables||[],mergedCells:doc.mergedCells||0};
+    }
+    if(['md','markdown','txt','xml','json','jsonl'].includes(ext)){
+      const res=await readSlice(f,256*1024);
+      return {text:res.text||'',headings:[],tables:[],mergedCells:0};
+    }
+    if(ext==='html'||ext==='htm'){
+      const res=await readSlice(f,256*1024);
+      const ex=extractHtmlTable(res.text);
+      return {text:ex.text||res.text||'',headings:[],tables:ex.cols?.length?[[ex.cols,...ex.rows.slice(0,20)]]:[],mergedCells:ex.mergedCells||0};
+    }
+  }catch{}
+  return {text:'',headings:[],tables:[],mergedCells:0};
 }
 
 function mergeTabularDatasets(parsedList){
@@ -1611,56 +1775,138 @@ function mergeTabularDatasets(parsedList){
 }
 
 async function acceptFiles(fileList){
-  const files=[...(fileList||[])].filter(Boolean);
+  const files=[...(fileList||[])].filter(Boolean).slice(0,10);
   if(!files.length)return;
   if(files.length===1){await acceptFile(files[0]);return;}
   const seq=++readSeq;
+  const docExts=['hwpx','hwp','docx','doc','pdf','txt','md','markdown','html','htm','xml','json','jsonl','pptx','ppt'];
+  const getExt=f=>(f.name.includes('.')?f.name.split('.').pop():'').toLowerCase();
+
+  // 1) Try tabular multi-file merge first if 2+ CSV/XLSX files were selected
   const parsed=[];
-  let totalBytes=0;
-  for(const f of files.slice(0,10)){
-    totalBytes+=f.size||0;
+  const tabNames=new Set();
+  let totalTabBytes=0;
+  for(const f of files){
     try{
       const item=await parseTabularForMerge(f);
       if(seq!==readSeq)return;
-      if(item)parsed.push(item);
+      if(item){parsed.push(item);tabNames.add(f.name);totalTabBytes+=f.size||0;}
     }catch{}
   }
-  if(parsed.length<2){
-    toast('다중 선택은 CSV·Excel 표 파일 2개 이상에서 자동 병합됩니다. 첫 번째 파일을 불러옵니다.');
-    await acceptFile(files[0]);
+  if(parsed.length>=2){
+    const merged=mergeTabularDatasets(parsed);
+    if(!merged){
+      const sf=files.map((f,idx)=>({name:f.name,size:formatBytes(f.size),ext:getExt(f),included:idx===0,note:idx===0?'적용됨':'열 구조 상이'}));
+      await acceptFile(files[0],sf);
+      toast('열 구조와 공통 열이 달라 자동 병합할 수 없어 첫 번째 파일만 불러왔습니다.');
+      return;
+    }
+    const label=parsed[0].file.replace(/\.[^.]+$/,'')+' 외 '+(parsed.length-1)+'건 병합.csv';
+    const csvStr=toCsv(merged.cols,merged.rows);
+    const sourceFiles=files.map(f=>({
+      name:f.name,
+      size:formatBytes(f.size),
+      ext:getExt(f),
+      included:tabNames.has(f.name),
+      note:tabNames.has(f.name)?'병합됨':'표 형식 아님'
+    }));
+    const d={
+      file:label,
+      name:label,
+      ext:'csv',
+      sample:false,
+      rawFile:null,
+      rawFiles:files.filter(f=>tabNames.has(f.name)),
+      sourceFiles,
+      uploadBlob:new Blob([csvStr],{type:'text/csv;charset=utf-8'}),
+      rawText:csvStr.slice(0,120000),
+      size:formatBytes(totalTabBytes),
+      cols:merged.cols,
+      rows:merged.rows,
+      mergedCount:parsed.length,
+      tasks:['comprehensive','classify','predict','forecast','anomaly','cluster'],
+      textPreview:'',
+      textLength:0,
+      htmlTableExtracted:false,
+      parsedInBrowser:true,
+      docInfo:null
+    };
+    openDataset(d);
+    toast(merged.mode==='key'
+      ? parsed.length+'개 표 파일을 공통 열('+merged.keyCol+') 기준으로 병합했습니다.'
+      : parsed.length+'개 표 파일을 세로 병합했습니다.');
     return;
   }
-  const merged=mergeTabularDatasets(parsed);
-  if(!merged){
-    toast('열 구조와 공통 키가 서로 다른 파일은 자동 병합할 수 없어 첫 번째 파일만 불러왔습니다.');
-    await acceptFile(files[0]);
+
+  // 2) Multi-document bundle (HWPX, DOCX, PDF, TXT, MD, HTML, JSON 등 2개 이상)
+  const docFiles=files.filter(f=>docExts.includes(getExt(f)));
+  if(docFiles.length>=2){
+    let totalBytes=0;
+    const chunks=[];
+    const allHeadings=[];
+    const allTables=[];
+    let mergedCells=0;
+    let parsedAny=false;
+    for(let i=0;i<docFiles.length;i++){
+      const f=docFiles[i];
+      totalBytes+=f.size||0;
+      const sn=await parseDocSnippetForBundle(f);
+      if(seq!==readSeq)return;
+      if(sn.text){
+        parsedAny=true;
+        chunks.push('=== [문서 '+(i+1)+'] '+f.name+' ===\n'+sn.text.slice(0,30000));
+      }else{
+        chunks.push('=== [문서 '+(i+1)+'] '+f.name+' ===\n(서버 분석 시 본문 자동 추출)');
+      }
+      allHeadings.push(...(sn.headings||[]));
+      allTables.push(...(sn.tables||[]));
+      mergedCells+=sn.mergedCells||0;
+    }
+    const combinedText=chunks.join('\n\n');
+    const docNameSet=new Set(docFiles.map(f=>f.name));
+    const sourceFiles=files.map(f=>({
+      name:f.name,
+      size:formatBytes(f.size),
+      ext:getExt(f),
+      included:docNameSet.has(f.name),
+      note:docNameSet.has(f.name)?'통합 문서 포함':'문서 형식 아님'
+    }));
+    const label=docFiles[0].name.replace(/\.[^.]+$/,'')+' 외 '+(docFiles.length-1)+'건';
+    const d={
+      file:label,
+      name:label,
+      ext:'docs',
+      sample:false,
+      rawFile:docFiles[0],
+      rawFiles:docFiles,
+      sourceFiles,
+      uploadBlob:new Blob([combinedText],{type:'text/plain;charset=utf-8'}),
+      rawText:combinedText.slice(0,120000),
+      size:formatBytes(totalBytes),
+      cols:[],
+      rows:[],
+      mergedCount:docFiles.length,
+      tasks:['text'],
+      textPreview:combinedText.slice(0,2500),
+      textLength:combinedText.length,
+      htmlTableExtracted:false,
+      parsedInBrowser:parsedAny,
+      docInfo:{
+        headings:allHeadings.slice(0,20),
+        tables:allTables.slice(0,10),
+        paragraphs:combinedText.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).slice(0,200),
+        mergedCells
+      }
+    };
+    openDataset(d);
+    toast(docFiles.length+'개 문서를 함께 불러왔습니다.');
     return;
   }
-  const label=parsed[0].file.replace(/\.[^.]+$/,'')+' 외 '+(parsed.length-1)+'건 병합.csv';
-  const csvStr=toCsv(merged.cols,merged.rows);
-  const d={
-    file:label,
-    name:label,
-    ext:'csv',
-    sample:false,
-    rawFile:null,
-    uploadBlob:new Blob([csvStr],{type:'text/csv;charset=utf-8'}),
-    rawText:csvStr.slice(0,120000),
-    size:formatBytes(totalBytes),
-    cols:merged.cols,
-    rows:merged.rows,
-    mergedCount:parsed.length,
-    tasks:['comprehensive','classify','predict','forecast','anomaly','cluster'],
-    textPreview:'',
-    textLength:0,
-    htmlTableExtracted:false,
-    parsedInBrowser:true,
-    docInfo:null
-  };
-  openDataset(d);
-  toast(merged.mode==='key'
-    ? parsed.length+'개 파일을 공통 열('+merged.keyCol+') 기준으로 병합했습니다. ('+merged.rows.length.toLocaleString()+'행 · '+merged.cols.length+'열)'
-    : parsed.length+'개 파일을 세로 병합했습니다. ('+merged.rows.length.toLocaleString()+'행 · '+merged.cols.length+'열)');
+
+  // Fallback for mixed unsupported multi-selection
+  const sf=files.map((f,idx)=>({name:f.name,size:formatBytes(f.size),ext:getExt(f),included:idx===0,note:idx===0?'적용됨':'형식 혼합 미반영'}));
+  await acceptFile(files[0],sf);
+  toast('서로 다른 형식의 파일이 섞여 첫 번째 파일만 불러왔습니다.');
 }
 
 let activeModalBlobUrl=null;
@@ -1771,6 +2017,11 @@ function openDataset(d,opts={}){
   state.promptChat=[];
   state.refiningPrompt=false;
   state.followupInput='';
+  state.followupRefined='';
+  state.followupTechSpec='';
+  state.followupReplacements=[];
+  state.followupReply='';
+  state.refiningFollowup=false;
   state.queryHistory=[];
   state.apiResult=null;
   state.apiDoc=null;
@@ -1783,6 +2034,7 @@ function openDataset(d,opts={}){
 let timer=null;
 let activeAbort=null;
 let refineSeq=0;
+let followupRefineSeq=0;
 
 function updatePromptStage(){
   const stage=document.querySelector('#prompt-assistant-stage');
@@ -1799,6 +2051,73 @@ function updatePromptStage(){
   const ta=document.querySelector('#prompt-input');
   if(ta&&state.refinedPrompt&&!ta.value){
     ta.placeholder='조건을 더 좁히려면 추가 입력 (예: 최근 5년만 · 상위 5개만)';
+  }
+}
+
+function updateFollowupRefineStage(){
+  const stage=document.querySelector('#followup-refine-stage');
+  if(stage)stage.innerHTML=renderFollowupRefineInner();
+  const btn=document.querySelector('[data-action="refine-followup"]');
+  if(btn){
+    btn.disabled=Boolean(state.refiningFollowup);
+    btn.textContent=state.refiningFollowup?'다듬는 중...':'AI 다듬기';
+  }
+}
+
+async function submitFollowupRefine(rawText){
+  if(state.refiningFollowup)return;
+  const text=(rawText??state.followupInput??'').trim();
+  const d=state.dataset;
+  if(!text||!d||!backendStatus.online){
+    if(!text)toast('다듬을 추가 질의 내용을 먼저 입력해 주십시오.');
+    return;
+  }
+  const seq=++followupRefineSeq;
+  state.refiningFollowup=true;
+  updateFollowupRefineStage();
+  const sampleRows=(d.rows||[]).slice(0,2).map(r=>{
+    const obj={};
+    (d.cols||[]).slice(0,25).forEach((c,i)=>{obj[c]=r[i]??'';});
+    return obj;
+  });
+  const history=state.queryHistory.slice(-4).map(q=>({role:'user',text:q}));
+  if(state.followupRefined){
+    history.push({role:'refined_current',text:state.followupRefined});
+  }
+  try{
+    const res=await fetch(apiBase+'/api/refine-prompt',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        filename:d.file||d.name||'data.csv',
+        columns:(d.cols||[]).slice(0,250),
+        sample_rows:sampleRows,
+        user_input:text,
+        history
+      })
+    });
+    if(seq!==followupRefineSeq)return;
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const data=await res.json();
+    if(seq!==followupRefineSeq)return;
+    state.followupRefined=(data.refined_prompt||text).trim();
+    state.followupTechSpec=(data.technical_spec||'').trim();
+    state.followupReplacements=Array.isArray(data.replacements)?data.replacements:[];
+    state.followupReply=(data.assistant_reply||'').trim();
+    state.followupInput='';
+    const ta=document.querySelector('#followup-input');
+    if(ta)ta.value='';
+  }catch{
+    if(seq!==followupRefineSeq)return;
+    state.followupRefined=text;
+    state.followupTechSpec='';
+    state.followupReplacements=[];
+    state.followupReply='';
+  }finally{
+    if(seq===followupRefineSeq){
+      state.refiningFollowup=false;
+      updateFollowupRefineStage();
+    }
   }
 }
 
@@ -1876,7 +2195,8 @@ async function submitPromptRefine(rawText,isChatTurn=true){
 }
 
 function runFollowup(rawQ){
-  const q=(rawQ??state.followupInput??'').trim();
+  const typed=(rawQ??state.followupInput??'').trim();
+  const q=(typed||state.followupRefined||'').trim();
   if(!q){toast('추가 질의 내용을 입력해 주십시오.');return;}
   const prevBase=(state.refinedPrompt||state.prompt||'').trim();
   const prevSummary=(state.apiResult?.report_summary||'').trim().slice(0,220);
@@ -1887,9 +2207,14 @@ function runFollowup(rawQ){
       : q);
   state.queryHistory=[...state.queryHistory,q].slice(-6);
   state.refinedPrompt=combined;
-  state.refinedTechSpec='';
+  state.refinedTechSpec=(!typed&&state.followupTechSpec)?state.followupTechSpec:'';
   state.prompt='';
   state.followupInput='';
+  state.followupRefined='';
+  state.followupTechSpec='';
+  state.followupReplacements=[];
+  state.followupReply='';
+  state.refiningFollowup=false;
   runDemo(true);
 }
 
@@ -1933,23 +2258,21 @@ async function runDemo(isFollowup=false){
   const canCallCloud=backendStatus.online&&!state.caseRef&&(isTabular||isDoc);
 
   if(!canCallCloud){
-    content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>분석 진행 중</h2><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
+    content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>분석 중입니다</h2><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
     timer=setTimeout(()=>{timer=null;state.result=true;go('results');},350);
     return;
   }
 
   const effectivePrompt=(state.refinedPrompt||state.prompt||'').trim();
-  const backendPrompt=(!isFollowup&&effectivePrompt&&state.refinedTechSpec)
+  const backendPrompt=(effectivePrompt&&state.refinedTechSpec)
     ? (effectivePrompt+'\n[내부 참고 정보] '+state.refinedTechSpec)
     : effectivePrompt;
   const statusText=isDoc
-    ? 'Python 문서 구조화 엔진 실행 중'
+    ? '문서를 정리하고 있습니다'
     : (effectivePrompt
-      ? '요청 조건 기반 Python 데이터 분석 실행 중'
-      : (state.task==='comprehensive'
-        ? '파일 전체 열 다각도 종합 분석 · Gemini 요약 중'
-        : 'Python 경량 ML 모델 비교·학습 중'));
-  content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>'+esc(statusText)+'</h2><p style="font-size:13px;color:var(--muted);margin-top:8px">파일 전체 열을 검증·계산하고 있습니다. 최대 1분까지 소요될 수 있습니다.</p><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
+      ? '요청하신 내용을 분석하고 있습니다'
+      : '데이터를 분석하고 있습니다');
+  content.innerHTML=stepsBar('setup')+'<section class="card loading-box"><h2>'+esc(statusText)+'</h2><p style="font-size:13px;color:var(--muted);margin-top:8px">데이터를 확인하고 결과를 정리하고 있습니다. 잠시만 기다려 주십시오.</p><div class="loading-track"><i></i></div><button type="button" class="secondary-button" data-action="cancel-demo">취소</button></section>';
 
   const ctrl=new AbortController();
   activeAbort=ctrl;
@@ -1973,6 +2296,17 @@ async function runDemo(isFollowup=false){
         }),
         signal:ctrl.signal
       });
+    }else if(isDoc&&d.rawFiles?.length>1){
+      const totalSize=d.rawFiles.reduce((a,f)=>a+(f?.size||0),0);
+      if(totalSize>15*1024*1024){
+        throw new Error('전체 파일 크기가 15MB를 초과합니다.');
+      }
+      const fd=new FormData();
+      d.rawFiles.slice(0,10).forEach(f=>fd.append('files',f,f.name));
+      fd.append('department','미지정');
+      fd.append('prompt',backendPrompt);
+      fd.append('access_code',state.accessCode||'');
+      res=await fetchWithRetry(apiBase+'/api/document/refine-multi',{method:'POST',body:fd,signal:ctrl.signal});
     }else{
       const upload=buildUploadBlob(d);
       if(!upload){clearTimeout(timeoutId);activeAbort=null;state.result=true;go('results');return;}
@@ -2339,7 +2673,7 @@ document.addEventListener('click',e=>{
   switch(a){
     case 'choose-file':document.querySelector('#local-file')?.click();break;
     case 'sample':{const s=sampleDefs.find(x=>x.id===id);if(s)openDataset({...s});break;}
-    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.apiResult=null;state.apiDoc=null;state.prompt='';state.refinedPrompt='';state.refinedTechSpec='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;state.followupInput='';state.queryHistory=[];state.showAllModels=false;state.targetCol=null;go('home');break;
+    case 'clear-data':state.dataset=null;state.caseRef=null;state.result=false;state.apiResult=null;state.apiDoc=null;state.prompt='';state.refinedPrompt='';state.refinedTechSpec='';state.refinedMode='';state.refinedReplacements=[];state.promptChat=[];state.refiningPrompt=false;state.followupInput='';state.followupRefined='';state.followupTechSpec='';state.followupReplacements=[];state.followupReply='';state.refiningFollowup=false;state.queryHistory=[];state.showAllModels=false;state.targetCol=null;go('home');break;
     case 'open-report':openFormalReport();break;
     case 'go':go(id);break;
     case 'help-go-guide':document.querySelector('#help-dialog')?.close();go('guide');break;
@@ -2349,12 +2683,27 @@ document.addEventListener('click',e=>{
     case 'toggle-more-models':state.showAllModels=!state.showAllModels;render();break;
     case 'pick-version':state.modelVersions[state.model]=b.dataset.ver;state.result=false;render();break;
     case 'pick-catalog-ver':state.modelVersions[b.dataset.modelId]=b.dataset.ver;refreshModels();toast('모델 버전을 변경했습니다.');break;
+    case 'toggle-help-tip':{
+      const wrap=b.closest('.help-tip-wrap');
+      if(!wrap)break;
+      const willOpen=!wrap.classList.contains('open');
+      document.querySelectorAll('.help-tip-wrap.open').forEach(el=>el.classList.remove('open'));
+      if(willOpen)wrap.classList.add('open');
+      break;
+    }
     case 'use-prompt-chip':{
       const txt=b.dataset.text||'';
       if(txt)submitPromptRefine(txt,true);
       break;
     }
     case 'refine-prompt':submitPromptRefine(state.prompt,true);break;
+    case 'refine-followup':submitFollowupRefine(state.followupInput);break;
+    case 'clear-followup-refine':{
+      followupRefineSeq++;
+      state.followupRefined='';state.followupTechSpec='';state.followupReplacements=[];state.followupReply='';state.refiningFollowup=false;
+      updateFollowupRefineStage();
+      break;
+    }
     case 'run-followup':runFollowup();break;
     case 'clear-prompt-chat':{
       refineSeq++;
@@ -2449,9 +2798,15 @@ document.querySelectorAll('.nav-link,.brand').forEach(a=>a.addEventListener('cli
   if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
   e.preventDefault();go(a.getAttribute('href').slice(1));
 }));
-document.addEventListener('click',e=>{if(!e.target.closest('#sidebar')&&!e.target.closest('#mobile-menu')&&document.querySelector('#sidebar').classList.contains('open'))closeNav();});
+document.addEventListener('click',e=>{
+  if(!e.target.closest('#sidebar')&&!e.target.closest('#mobile-menu')&&document.querySelector('#sidebar').classList.contains('open'))closeNav();
+  if(!e.target.closest('.help-tip-wrap'))document.querySelectorAll('.help-tip-wrap.open').forEach(el=>el.classList.remove('open'));
+});
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&document.querySelector('#sidebar').classList.contains('open'))closeNav();
+  if(e.key==='Escape'){
+    if(document.querySelector('#sidebar').classList.contains('open'))closeNav();
+    document.querySelectorAll('.help-tip-wrap.open').forEach(el=>el.classList.remove('open'));
+  }
   if(e.target&&e.target.id==='prompt-input'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
     e.preventDefault();
     submitPromptRefine(e.target.value,true);

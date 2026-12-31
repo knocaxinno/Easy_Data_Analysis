@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from backend.doc_engine import HAS_DOCX, HAS_PDF, refine_document
+from backend.doc_engine import HAS_DOCX, HAS_PDF, refine_document, refine_documents_bundle
 from backend.llm_planner import (
     DAILY_LIMIT,
     LLM_MODEL,
@@ -211,6 +211,8 @@ def _execute_tabular_pipeline(
             )
             if not ok_gen:
                 last_err = gen_err
+                if "MAX_TOKENS" in gen_err.upper():
+                    continue
                 break
             try:
                 result = execute_query_code(code, df, plan)
@@ -219,7 +221,8 @@ def _execute_tabular_pipeline(
             except Exception as exc:
                 last_err = f"{type(exc).__name__}: {exc}"
         if result is None:
-            fallback_msg = f"조건 질의 연산 재시도 실패({last_err[:120]})로 전체 열 종합 분석으로 대체 실행했습니다."
+            print(f"[QUERY_FALLBACK] err={last_err}", flush=True)
+            fallback_msg = "복잡한 조건 계산을 마무리하지 못해 전체 데이터 종합 분석으로 대신 정리했습니다. 조건을 나누어 다시 요청해 보실 수 있습니다."
             plan.analysis.task = "comprehensive"
             plan.inference_note = f"{plan.inference_note} / {fallback_msg}" if plan.inference_note else fallback_msg
 
@@ -358,6 +361,51 @@ async def api_document_refine(
             raw_qa = generate_doc_qa(
                 doc.metadata.title,
                 [s.model_dump() for s in doc.sections[:6]],
+            )
+            valid_qa = [
+                QAPair(
+                    question=str(item["question"]),
+                    answer=str(item["answer"]),
+                    evidence_section_id=str(item.get("evidence_section_id") or "S-01"),
+                )
+                for item in raw_qa[:5]
+                if isinstance(item, dict) and item.get("question") and item.get("answer")
+            ]
+            if valid_qa:
+                doc.qa_pairs = valid_qa
+                doc.used_llm = True
+
+    return doc
+
+
+@app.post("/api/document/refine-multi", response_model=KnowledgeDoc)
+async def api_document_refine_multi(
+    files: list[UploadFile] = File(...),
+    department: str = Form("미지정"),
+    prompt: str = Form(""),
+    access_code: str = Form(""),
+) -> KnowledgeDoc:
+    items: list[tuple[str, bytes]] = []
+    total_size = 0
+    for f in files[:10]:
+        fname, raw = await _read_upload(f)
+        total_size += len(raw)
+        if total_size > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="전체 업로드 파일 용량이 15MB를 초과했습니다.")
+        items.append((fname, raw))
+    try:
+        doc = refine_documents_bundle(items, department=department.strip() or "미지정")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"다중 문서 구조화 실패: {exc}") from exc
+
+    if is_llm_available() and (prompt.strip() or access_code.strip() or not os.environ.get("TEAM_ACCESS_CODE", "").strip()):
+        allowed, _ = check_access_allowed(access_code)
+        if allowed and doc.sections:
+            raw_qa = generate_doc_qa(
+                doc.metadata.title,
+                [s.model_dump() for s in doc.sections[:8]],
             )
             valid_qa = [
                 QAPair(
