@@ -28,6 +28,10 @@ _OUTCOME_PREF_RE = re.compile(
     re.I,
 )
 _SUMMARY_SKIP_RE = re.compile(r"^(합계|총계|소계|전체|전국|평균|기타|total|sum|all)$", re.I)
+_PERIOD_COL_RE = re.compile(
+    r"^(\d{1,2}\s*월|\d\s*분기|q[1-4]|(19|20)\d{2}\s*년?|상반기|하반기|연간|월계|연계|합계|계)$",
+    re.I,
+)
 
 
 def _fmt(v: float) -> str:
@@ -401,10 +405,127 @@ def _detect_timeseries_shocks(
     df: pd.DataFrame,
     date_col: str | None,
     num_cols: list[str],
+    cat_cols: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Detector 3: Extreme single-period shocks/negatives, max spread between 2 series, and trend shift."""
+    """Detector 3: Wide monthly cross-tab trends, extreme single-series shocks, and valid 2-series spreads."""
     candidates: list[dict[str, Any]] = []
-    if not date_col or not num_cols or len(df) < 6:
+    if not date_col or not num_cols or len(df) < 3:
+        return candidates
+
+    cat_cols = cat_cols or []
+    period_cols = [c for c in num_cols if _PERIOD_COL_RE.match(c.strip())]
+
+    # 3-0) Wide monthly/quarterly cross-tab (e.g., 연도 | 구분 | 1월 | 2월 ... | 12월)
+    if len(period_cols) >= 4:
+        use_pcols = period_cols[:12]
+        work_cols = [date_col] + ([cat_cols[0]] if cat_cols else []) + use_pcols
+        wdf = df[work_cols].copy()
+        if pd.api.types.is_numeric_dtype(wdf[date_col]):
+            wdf["__dt__"] = pd.to_numeric(wdf[date_col], errors="coerce")
+            is_yr = True
+        else:
+            parsed = pd.to_datetime(wdf[date_col], errors="coerce")
+            if parsed.notna().sum() >= 3:
+                wdf["__dt__"] = parsed
+                is_yr = False
+            else:
+                wdf["__dt__"] = pd.to_numeric(wdf[date_col].astype(str).str.extract(r"(\d{4})")[0], errors="coerce")
+                is_yr = True
+        wdf = wdf.dropna(subset=["__dt__"]).sort_values("__dt__")
+        if len(wdf) < 3:
+            return candidates
+
+        p_num = wdf[use_pcols].apply(pd.to_numeric, errors="coerce")
+        wdf["__total__"] = p_num.sum(axis=1, min_count=1)
+        wdf["__mean__"] = p_num.mean(axis=1)
+        wdf["__peak_col__"] = p_num.idxmax(axis=1)
+        wdf = wdf.dropna(subset=["__total__"])
+        if len(wdf) < 3:
+            return candidates
+
+        def _fmt_pdt(v: Any) -> str:
+            return str(int(v)) if is_yr else pd.Timestamp(v).strftime("%Y-%m-%d")
+
+        period_span_lbl = f"{use_pcols[0]}~{use_pcols[-1]}"
+        dup_dt = wdf["__dt__"].nunique() < len(wdf)
+        split_cat = cat_cols[0] if (dup_dt and cat_cols) else None
+
+        groups: list[tuple[str, pd.DataFrame]] = []
+        if split_cat:
+            for gname, gdf in wdf.groupby(split_cat, dropna=True):
+                gname_s = str(gname).strip()
+                if not gname_s or _SUMMARY_SKIP_RE.match(gname_s):
+                    continue
+                if gdf["__dt__"].nunique() >= 3:
+                    groups.append((gname_s, gdf.sort_values("__dt__")))
+            groups.sort(key=lambda x: (-x[1]["__dt__"].nunique(), -float(x[1]["__total__"].abs().sum())))
+            groups = groups[:2]
+        else:
+            groups = [("전체", wdf.sort_values("__dt__"))]
+
+        for gname, gdf in groups:
+            yr_agg = gdf.groupby("__dt__", as_index=False).agg(
+                total=("__total__", "sum"),
+                avg=("__mean__", "mean"),
+                peak=("__peak_col__", "first"),
+            ).sort_values("__dt__")
+            if len(yr_agg) < 3:
+                continue
+            first_dt, last_dt = _fmt_pdt(yr_agg["__dt__"].iloc[0]), _fmt_pdt(yr_agg["__dt__"].iloc[-1])
+            first_v, last_v = float(yr_agg["total"].iloc[0]), float(yr_agg["total"].iloc[-1])
+            chg_pct = round((last_v - first_v) / max(abs(first_v), 1e-6) * 100.0, 1)
+            max_row = yr_agg.loc[yr_agg["total"].idxmax()]
+            max_dt, max_v = _fmt_pdt(max_row["__dt__"]), float(max_row["total"])
+            label_prefix = f"'{gname}' " if split_cat else ""
+            c_labels = [_fmt_pdt(x) for x in yr_agg["__dt__"].tail(12)]
+            c_vals = [_safe_float(x) for x in yr_agg["total"].tail(12).tolist()]
+            t_rows = [
+                [
+                    _fmt_pdt(r["__dt__"]),
+                    _fmt(float(r["total"])),
+                    _fmt(float(r["avg"])),
+                    str(r["peak"]),
+                ]
+                for _, r in yr_agg.tail(10).iloc[::-1].iterrows()
+            ]
+            direction = "증가" if chg_pct >= 0 else "감소"
+            candidates.append({
+                "kind": "period_trend",
+                "badge": "기간별 추이",
+                "score": 91.0 if abs(chg_pct) >= 30 else 82.0,
+                "headline": f"{label_prefix}연간 합계({period_span_lbl}): {first_dt}→{last_dt} {abs(chg_pct):.1f}% {direction} (최고 {max_dt} {_fmt(max_v)})",
+                "detail": (
+                    f"{period_span_lbl} 합산 기준 {label_prefix}수치는 {first_dt}년 {_fmt(first_v)}에서 "
+                    f"{last_dt}년 {_fmt(last_v)}로 {chg_pct:+.1f}% 변동했으며, 최고치는 {max_dt}년({_fmt(max_v)})입니다."
+                ),
+                "facts": {
+                    "series": gname,
+                    "period_cols": period_span_lbl,
+                    "start_period": first_dt,
+                    "start_total": round(first_v, 2),
+                    "end_period": last_dt,
+                    "end_total": round(last_v, 2),
+                    "change_pct": chg_pct,
+                    "peak_period": max_dt,
+                    "peak_total": round(max_v, 2),
+                },
+                "chart": ChartPayload(
+                    type="line",
+                    title=f"{label_prefix}연도별 합계 추이 ({period_span_lbl} 합산)",
+                    labels=c_labels,
+                    values=c_vals,
+                    unit="",
+                ),
+                "table": ResultTable(
+                    title=f"{label_prefix}연도별 합계 및 월평균 ({period_span_lbl})",
+                    columns=[date_col, f"연간 합계({period_span_lbl})", "기간 평균", "최고 구간"],
+                    rows=t_rows,
+                ),
+                "followup": f"{label_prefix}가장 높았던 {max_dt}년의 월별({period_span_lbl}) 세부 추이 보여줘",
+            })
+        return candidates
+
+    if len(df) < 6:
         return candidates
 
     tmp = df[[date_col] + num_cols[:6]].copy()
@@ -422,6 +543,11 @@ def _detect_timeseries_shocks(
     if len(tmp) < 6:
         return candidates
 
+    # Skip ungrouped time-series averaging when multiple distinct entities/units share the same date
+    dup_ratio = 1.0 - (float(tmp["__dt__"].nunique()) / max(len(tmp), 1))
+    if dup_ratio >= 0.25:
+        return candidates
+
     def _fmt_dt(v: Any) -> str:
         if is_year_only:
             return str(int(v))
@@ -429,6 +555,8 @@ def _detect_timeseries_shocks(
 
     # 3-A) Single-series extreme negative or z-score shock
     for col in num_cols[:4]:
+        if _PERIOD_COL_RE.match(col.strip()):
+            continue
         s = pd.to_numeric(tmp[col], errors="coerce")
         valid = tmp[s.notna()].copy()
         if len(valid) < 6:
@@ -447,7 +575,6 @@ def _detect_timeseries_shocks(
         z_max = abs((max_v - mean_v) / std_v)
 
         if has_rare_neg or max(z_min, z_max) >= 2.6:
-            # Build annual average line chart for clean readability
             if is_year_only:
                 agg = valid.groupby("__dt__")[col].mean().tail(12)
                 c_labels = [str(int(x)) for x in agg.index]
@@ -457,7 +584,6 @@ def _detect_timeseries_shocks(
                 c_labels = [f"{int(x)}년" for x in agg.index]
             c_vals = [_safe_float(x) for x in agg.tolist()]
 
-            # Top extreme dates table
             valid["__z__"] = ((vals - mean_v) / std_v).abs()
             top_ext = valid.sort_values("__z__", ascending=False).head(8)
             t_rows = [
@@ -471,13 +597,13 @@ def _detect_timeseries_shocks(
             )
             candidates.append({
                 "kind": "ts_shock",
-                "badge": "시계열 급변 · 이상",
+                "badge": "급변 시점",
                 "score": 97.0 if has_rare_neg else 86.0,
                 "headline": headline,
                 "detail": (
                     f"{_fmt_dt(valid['__dt__'].iloc[0])}~{_fmt_dt(valid['__dt__'].iloc[-1])} 기간({len(valid):,}건) 중 "
                     f"'{col}'의 최저점은 {min_dt}({_fmt(min_v)}), 최고점은 {max_dt}({_fmt(max_v)})이며 "
-                    + (f"0 이하 음수 기록이 {neg_cnt}건 포착되었습니다." if has_rare_neg else f"평균({_fmt(mean_v)}) 대비 표준편차 {max(z_min, z_max):.1f}배 이상 이탈했습니다.")
+                    + (f"0 이하 음수 기록이 {neg_cnt}건 포착되었습니다." if has_rare_neg else f"전체 평균({_fmt(mean_v)})에서 크게 벗어난 변동이 확인됩니다.")
                 ),
                 "facts": {
                     "column": col,
@@ -496,17 +622,18 @@ def _detect_timeseries_shocks(
                     unit="",
                 ),
                 "table": ResultTable(
-                    title=f"{col} 평균 대비 극단 변동 시점 상위 8건",
-                    columns=["일자", col, "전체 평균", "평균 대비(%)"],
+                    title=f"{col} 평균 대비 급변 시점 상위 8건",
+                    columns=["일자", col, "전체 평균", "평균 대비 차이"],
                     rows=t_rows,
                 ),
                 "followup": f"{min_dt[:4]}년 전후 '{col}' 급변 구간의 월별 흐름 자세히 보여줘",
             })
 
-    # 3-B) Two-series spread / maximum gap (e.g., Brent vs WTI!)
-    if len(num_cols) >= 2:
-        c1, c2 = num_cols[0], num_cols[1]
-        pair = tmp[[ "__dt__", c1, c2]].copy()
+    # 3-B) Two-series spread / maximum gap (e.g., Brent vs WTI; exclude sequential period columns)
+    non_period_nums = [c for c in num_cols if not _PERIOD_COL_RE.match(c.strip())]
+    if len(non_period_nums) >= 2:
+        c1, c2 = non_period_nums[0], non_period_nums[1]
+        pair = tmp[["__dt__", c1, c2]].copy()
         pair[c1] = pd.to_numeric(pair[c1], errors="coerce")
         pair[c2] = pd.to_numeric(pair[c2], errors="coerce")
         pair = pair.dropna()
@@ -538,7 +665,7 @@ def _detect_timeseries_shocks(
                 ]
                 candidates.append({
                     "kind": "series_spread",
-                    "badge": "두 지표 최대 격차",
+                    "badge": "두 지표 격차",
                     "score": 95.0,
                     "headline": f"'{c1}'와 '{c2}' 최대 격차는 {top_dt}에 {_fmt(abs(top_diff))} ({_fmt(top_v1)} vs {_fmt(top_v2)})",
                     "detail": (
@@ -556,17 +683,17 @@ def _detect_timeseries_shocks(
                     },
                     "chart": ChartPayload(
                         type="bar",
-                        title=f"연도별 평균 격차 ({c1} - {c2})",
+                        title=f"연도별 평균 차이 ({c1} - {c2})",
                         labels=sp_labels,
                         values=sp_vals,
                         unit="",
                     ),
                     "table": ResultTable(
                         title=f"{c1} vs {c2} 격차 최대 시점 상위 8건",
-                        columns=["일자", c1, c2, "차이"],
+                        columns=["일자", c1, c2, f"차이 ({c1}-{c2})"],
                         rows=top_rows,
                     ),
-                    "followup": f"연도별로 '{c1}'와 '{c2}' 평균 가격과 격차 추이 비교해줘",
+                    "followup": f"연도별로 '{c1}'와 '{c2}' 평균과 격차 추이 비교해줘",
                 })
     return candidates
 
@@ -704,7 +831,7 @@ def _collect_candidates_for_df(df: pd.DataFrame) -> tuple[list[dict[str, Any]], 
     raw_candidates: list[dict[str, Any]] = []
     raw_candidates.extend(_detect_ratio_rank_gaps(df_clean, cat_cols, num_cols))
     raw_candidates.extend(_detect_threshold_splits(df_clean, num_cols))
-    raw_candidates.extend(_detect_timeseries_shocks(df_clean, date_col, num_cols))
+    raw_candidates.extend(_detect_timeseries_shocks(df_clean, date_col, num_cols, cat_cols))
     raw_candidates.extend(_detect_pareto_concentration(df_clean, cat_cols, num_cols))
     raw_candidates.extend(_detect_multivariate_outliers(df_clean, label_col, num_cols))
     meta = {
@@ -873,6 +1000,7 @@ def run_multi_auto_discovery_analysis(
 
     for fname, df in tables[:5]:
         short_fn = re.sub(r"\.(csv|xlsx|xls)$", "", str(fname), flags=re.I)
+        fn_tag = (short_fn[:18] + "…") if len(short_fn) > 19 else short_fn
         total_rows += len(df)
         total_cols += len(df.columns)
         raw_c, meta = _collect_candidates_for_df(df)
@@ -880,9 +1008,9 @@ def run_multi_auto_discovery_analysis(
         file_metas.append(meta)
         raw_c.sort(key=lambda x: -float(x.get("score", 0.0)))
         for c in raw_c[:4]:
-            c["headline"] = f"[{short_fn}] {c['headline']}"
-            c["chart"] = c["chart"].model_copy(update={"title": f"[{short_fn}] {c['chart'].title}"[:80]})
-            c["table"] = c["table"].model_copy(update={"title": f"[{short_fn}] {c['table'].title}"[:80]})
+            c["headline"] = f"{c['headline']} ({fn_tag})"
+            c["chart"] = c["chart"].model_copy(update={"title": f"{c['chart'].title} · {fn_tag}"[:90]})
+            c["table"] = c["table"].model_copy(update={"title": f"{c['table'].title} · {fn_tag}"[:90]})
             c["facts"] = {"source_file": short_fn, **c["facts"]}
             c["kind"] = f"{short_fn}:{c['kind']}"
             combined_raw.append(c)

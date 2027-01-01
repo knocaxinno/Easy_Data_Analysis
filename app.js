@@ -930,25 +930,27 @@ function svgBarChart(labels,values,unit){
     }).join('');
     return '<svg class="svg-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="분석 결과 가로 막대 차트">'+axis+bars+'</svg>';
   }
-  const W=480,H=224,pL=48,pR=16,pT=26,pB=38;
+  const W=480,H=hasNeg?240:224,pL=hasNeg?56:48,pR=16,pT=26,pB=hasNeg?48:38;
   const cw=W-pL-pR,ch=H-pT-pB,step=cw/Math.max(1,labels.length),bw=Math.min(54,Math.max(20,step*0.46));
   const fs=labels.length>=6||longest>=7?10.5:11.5;
   if(hasNeg){
     const maxV=Math.max(...nums,0),minV=Math.min(...nums,0),span=Math.max(1e-6,maxV-minV);
     const zeroY=pT+ch*(maxV/span);
     const grid=[maxV,0,minV].filter((v,i,a)=>a.indexOf(v)===i).map(gv=>{
-      const y=(pT+ch*((maxV-gv)/span)).toFixed(1);
+      const yNum=pT+ch*((maxV-gv)/span);
+      const y=yNum.toFixed(1);
+      const showLbl=gv===0||Math.abs(yNum-zeroY)>=16;
       return '<line x1="'+pL+'" y1="'+y+'" x2="'+(W-pR)+'" y2="'+y+'" stroke="'+(gv===0?'#94a3b8':'#edf1f7')+'" stroke-width="'+(gv===0?'1.3':'1')+'"/>'+
-        '<text x="'+(pL-8)+'" y="'+(Number(y)+4)+'" text-anchor="end" font-size="11" fill="#788494">'+Math.round(gv).toLocaleString()+'</text>';
+        (showLbl?'<text x="'+(pL-8)+'" y="'+(yNum+4).toFixed(1)+'" text-anchor="end" font-size="11" fill="#788494">'+Math.round(gv).toLocaleString()+'</text>':'');
     }).join('');
     const bars=labels.map((l,i)=>{
       const v=nums[i],x=pL+step*i+(step-bw)/2;
       const barTop=v>=0?pT+ch*((maxV-v)/span):zeroY;
       const h=Math.max(3,Math.abs(v)/span*ch);
-      const lblY=v>=0?(barTop-7):(barTop+h+13);
+      const lblY=v>=0?(barTop-7):(barTop+h+14);
       const lbl=String(l||'').length>13?String(l).slice(0,12)+'…':String(l||'');
       return '<rect x="'+x.toFixed(1)+'" y="'+barTop.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="4" fill="'+(v<0?'#1b3c7c':palette[i%palette.length])+'"/>'+
-        '<text x="'+(x+bw/2).toFixed(1)+'" y="'+Math.max(14,Math.min(H-24,lblY)).toFixed(1)+'" text-anchor="middle" font-size="'+fs+'" font-weight="700" fill="#191f28">'+v.toLocaleString()+esc(unit)+'</text>'+
+        '<text x="'+(x+bw/2).toFixed(1)+'" y="'+Math.max(14,Math.min(H-28,lblY)).toFixed(1)+'" text-anchor="middle" font-size="'+fs+'" font-weight="700" fill="#191f28">'+v.toLocaleString()+esc(unit)+'</text>'+
         '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(H-10)+'" text-anchor="middle" font-size="'+fs+'" fill="#4e5968">'+esc(lbl)+'</text>';
     }).join('');
     return '<svg class="svg-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="분석 결과 막대 차트">'+grid+bars+'</svg>';
@@ -1283,11 +1285,15 @@ function resultsView(){
     rep.colsTotal>1?rep.colsTotal+'개 항목':''
   ].filter(Boolean).join(' · ');
 
+  const chartUnitTag=rep.unit?('단위: '+rep.unit):((rep.chartType==='line'||state.task==='forecast')?'기간 추이':'항목 비교');
   const mainCard='<section class="card result-main-card">'+
     '<div class="pane-label"><span class="pane-badge out">'+(hasInsights?'대표 차트 · 근거 표':'분석 결과')+'</span>'+(scopeMeta?'<span class="snapshot-meta">'+esc(scopeMeta)+'</span>':'')+'</div>'+
     (!hasInsights?summaryCallout:'')+
     '<div class="result-visual-split">'+
-      '<div class="output-visual" id="result-chart-wrap">'+chart+'</div>'+
+      '<div class="result-side-col">'+
+        '<div class="result-table-caption"><span>'+esc(rep.title||'분석 그래프')+'</span><span class="snapshot-meta">'+esc(chartUnitTag)+'</span></div>'+
+        '<div class="output-visual" id="result-chart-wrap">'+chart+'</div>'+
+      '</div>'+
       '<div class="result-side-col">'+primaryTableHtml+'</div>'+
     '</div>'+
     '<div class="result-action-bar">'+
