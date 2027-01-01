@@ -377,17 +377,17 @@ def _detect_threshold_splits(
                     },
                     "chart": ChartPayload(
                         type="bar",
-                        title=f"{feat} 기준선({thr_str}) 전후 평균 {tgt} 비교",
-                        labels=[f"{feat} ≤ {thr_str}", f"{feat} > {thr_str}"],
+                        title=f"{feat} 기준({thr_str}) 전후 평균 {tgt} 비교",
+                        labels=[f"{feat} {thr_str} 이하", f"{feat} {thr_str} 초과"],
                         values=[_safe_float(low_mean), _safe_float(high_mean)],
                         unit="",
                     ),
                     "table": ResultTable(
-                        title=f"{feat} 기준선({thr_str}) 구간별 {tgt} 비교",
-                        columns=["구간", "건수", f"평균 {tgt}", f"합계 {tgt}"],
+                        title=f"{feat} 기준({thr_str}) 구간별 {tgt} 비교",
+                        columns=["비교 구간", "해당 건수", f"평균 {tgt}", f"합계 {tgt}"],
                         rows=[
-                            [f"{feat} ≤ {thr_str}", f"{len(low_y):,}건", _fmt(low_mean), _fmt(float(np.sum(low_y)))],
-                            [f"{feat} > {thr_str}", f"{len(high_y):,}건", _fmt(high_mean), _fmt(float(np.sum(high_y)))],
+                            [f"{feat} {thr_str} 이하", f"{len(low_y):,}건", _fmt(low_mean), _fmt(float(np.sum(low_y)))],
+                            [f"{feat} {thr_str} 초과", f"{len(high_y):,}건", _fmt(high_mean), _fmt(float(np.sum(high_y)))],
                         ],
                     ),
                     "followup": f"{feat}이 {thr_str}을 초과하는 구간에서 {tgt}이 가장 나쁜 상위 10개 항목 보여줘",
@@ -667,31 +667,30 @@ def _detect_multivariate_outliers(
         best_c = str(z_df.loc[r_i].idxmax())
         val = float(num_df.loc[r_i, best_c])
         avg = float(means[best_c])
-        z_v = float(z_df.loc[r_i, best_c])
         dev_pct = round((val - avg) / max(abs(avg), 1e-6) * 100.0, 1)
-        labels.append(f"{entity[:12]}({best_c[:6]})")
-        values.append(round(z_v, 2))
+        labels.append(f"{entity[:12]}({best_c[:8]})")
+        values.append(dev_pct)
         rows.append([entity, best_c, _fmt(val), _fmt(avg), f"{dev_pct:+.1f}%"])
         top_facts.append({"entity": entity, "column": best_c, "value": round(val, 2), "avg": round(avg, 2), "dev_pct": dev_pct})
 
     first = top_facts[0]
     candidates.append({
         "kind": "outliers",
-        "badge": "평균 이탈 항목",
+        "badge": "평균 대비 특이 항목",
         "score": 76.0,
-        "headline": f"평균에서 가장 크게 벗어난 항목은 '{first['entity']}' ({first['column']} {_fmt(first['value'])}, 평균 대비 {first['dev_pct']:+.1f}%)",
-        "detail": f"전체 {len(df):,}행의 {len(use_cols)}개 수치 열을 점검한 결과, '{first['entity']}'의 '{first['column']}' 값이 전체 평균({_fmt(first['avg'])}) 대비 {first['dev_pct']:+.1f}% 이탈해 가장 눈에 띕니다.",
+        "headline": f"'{first['entity']}'의 '{first['column']}'이 평균 대비 {first['dev_pct']:+.1f}% 이탈 ({_fmt(first['value'])})",
+        "detail": f"전체 {len(df):,}행 기준 '{first['entity']}'의 '{first['column']}' 값({_fmt(first['value'])})이 전체 평균({_fmt(first['avg'])})과 가장 크게 차이 납니다.",
         "facts": {"top_outliers": top_facts[:5]},
         "chart": ChartPayload(
             type="bar",
-            title="평균 대비 이탈 강도(표준편차 배수) 상위 항목",
+            title="전체 평균 대비 차이가 가장 큰 항목 (%)",
             labels=labels,
             values=values,
-            unit="σ",
+            unit="%",
         ),
         "table": ResultTable(
-            title="평균 대비 이탈이 큰 구체적 항목 상위 8건",
-            columns=["항목", "변동 열", "실제 값", "전체 평균", "평균 대비(%)"],
+            title="전체 평균 대비 차이가 큰 항목 상위 8건",
+            columns=["항목명", "해당 지표", "실제 값", "전체 평균", "평균 대비 차이"],
             rows=rows,
         ),
         "followup": f"'{first['column']}' 값이 평균에서 크게 벗어난 상위 10개 항목 상세 내역 보여줘",
@@ -745,7 +744,7 @@ def _curate_and_build_result(
     cand_by_id = {c["id"]: c for c in candidates}
     if curation and curation.insights:
         primary = cand_by_id.get(curation.primary_candidate_id) or candidates[0]
-        insights = curation.insights[:5]
+        insights = curation.insights[:4]
         summary = curation.executive_summary.strip()
         followups = [q.strip() for q in curation.suggested_followups if q and q.strip()][:3]
         main_title = curation.title.strip() or primary["chart"].title
@@ -753,7 +752,7 @@ def _curate_and_build_result(
         primary = candidates[0]
         insights = [
             InsightItem(badge=c["badge"], headline=c["headline"], detail=c["detail"])
-            for c in candidates[:5]
+            for c in candidates[:4]
         ]
         summary = " ".join(c["headline"] + "." for c in candidates[:3])
         followups = []

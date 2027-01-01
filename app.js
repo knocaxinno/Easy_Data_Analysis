@@ -594,17 +594,10 @@ function homeView(){
 }
 
 function fileKind(d){
-  if(['png','jpg','jpeg','webp','wav','mp3','m4a'].includes(d.ext))return {label:'사진·음성형',cls:'doc'};
-  if(d.cols?.length&&d.rows?.some(r=>r.some(v=>csvNumber(v)!==null)))return {label:'수치표형 · 예측/분류',cls:''};
-  if(['csv','xlsx','xls'].includes(d.ext))return {label:'수치표형 · 예측/분류',cls:''};
-  return {label:'문서형 · 검색/요약',cls:'doc'};
-}
-
-function refineHelpTipHtml(){
-  return '<span class="help-tip-wrap">'+
-    '<button type="button" class="help-tip-btn" data-action="toggle-help-tip" aria-label="AI 다듬기 설명 보기">?</button>'+
-    '<span class="help-tip-pop" role="tooltip"><strong>AI 다듬기가 필요한 이유</strong>짧거나 모호하게 적은 요청을 파일의 실제 항목에 맞춰 AI가 알기 쉽게 정리해 줍니다. 요청이 구체적일수록 분석 정확도가 높아집니다.</span>'+
-  '</span>';
+  if(['png','jpg','jpeg','webp','wav','mp3','m4a'].includes(d.ext))return {label:'사진·음성',cls:'doc'};
+  if(d.cols?.length&&d.rows?.some(r=>r.some(v=>csvNumber(v)!==null)))return {label:'표 데이터',cls:''};
+  if(['csv','xlsx','xls'].includes(d.ext))return {label:'표 데이터',cls:''};
+  return {label:'문서',cls:'doc'};
 }
 
 function fileListFoldHtml(d){
@@ -803,19 +796,9 @@ function setupView(){
   if(d.preprocessSummary){
     tip='<div class="tip-bar '+(d.separateTables?'warn':'ok')+'"><span>'+esc(d.preprocessSummary)+'</span></div>';
   }else if(d.htmlTableExtracted){
-    tip='<div class="tip-bar ok"><span>HTML 표 추출 완료 — CSV로 바로 저장하거나 바로 분석할 수 있습니다.</span><button type="button" class="secondary-button" data-action="export-html-csv" style="min-height:32px;padding:5px 12px;font-size:12.5px">CSV 저장</button></div>';
-  }else if(backendStatus.online){
-    const msg=d.cols?.length
-      ? 'Cloud Run 엔진 연결됨 — 직접 요청을 입력하면 조건에 맞춰 계산하고, 비워두면 선택한 분석 항목을 실행합니다.'
-      : 'Cloud Run 문서 엔진 연결됨 — HWPX·DOCX·PDF·TXT를 표준 MD·JSON 구조로 변환합니다.';
-    tip='<div class="tip-bar ok"><span>'+esc(msg)+'</span></div>';
-  }else if(d.parsedInBrowser){
-    const msg=d.cols?.length
-      ? d.ext.toUpperCase()+' 시트('+d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열) 추출 완료 — 브라우저에서 직접 계산합니다.'
-      : d.ext.toUpperCase()+' 본문·표 추출 완료 — 결과 화면에서 표준 MD·JSON으로 변환할 수 있습니다.';
-    tip='<div class="tip-bar ok"><span>'+esc(msg)+'</span></div>';
-  }else if(['hwpx','hwp','docx','doc','pptx','ppt','pdf'].includes(d.ext)){
-    tip='<div class="tip-bar warn"><span>'+d.ext.toUpperCase()+' 형식은 브라우저 직접 추출 미지원으로 시연 예시로 표시됩니다. (Cloud Run 또는 CSV·XLSX·HWPX·DOCX·HTML 실제 처리 지원)</span><button type="button" class="text-button" data-action="go" data-id="guide">정리 기준 →</button></div>';
+    tip='<div class="tip-bar ok"><span>HTML 표를 추출했습니다.</span><button type="button" class="secondary-button" data-action="export-html-csv" style="min-height:32px;padding:5px 12px;font-size:12.5px">CSV 저장</button></div>';
+  }else if(!backendStatus.online&&['hwpx','hwp','docx','doc','pptx','ppt','pdf'].includes(d.ext)&&!d.parsedInBrowser){
+    tip='<div class="tip-bar warn"><span>'+d.ext.toUpperCase()+' 형식은 현재 오프라인 시연 모드로 표시됩니다.</span><button type="button" class="text-button" data-action="go" data-id="guide">정리 기준 →</button></div>';
   }
 
   const numCols=window.EDEngine?window.EDEngine.getNumericCols(d):[];
@@ -863,14 +846,16 @@ function setupView(){
     : '';
   const promptSection=backendStatus.online
     ? '<section class="fabrix-section">'+
-        '<div class="fabrix-sec-head"><h2>직접 요청하기 <span style="font-weight:500;color:var(--muted);font-size:12.5px">(선택)</span></h2>'+codeBox+'</div>'+
+        '<div class="fabrix-sec-head"><h2>직접 요청하기 <span style="font-weight:500;color:var(--muted);font-size:12.5px">(선택 · 비워두면 자동 분석)</span></h2>'+codeBox+'</div>'+
         '<div class="prompt-box">'+
           '<div id="prompt-assistant-stage">'+renderPromptChatInner()+'</div>'+
-          '<div class="prompt-input-row">'+
-            '<textarea id="prompt-input" class="prompt-textarea" rows="2" placeholder="궁금한 조건이 있으면 자유롭게 입력하십시오. 비워두면 파일에서 핵심 발견을 자동으로 찾아드립니다.">'+esc(state.prompt)+'</textarea>'+
-            '<div class="refine-btn-group">'+
-              '<button type="button" class="secondary-button prompt-send-btn" data-action="refine-prompt">AI 다듬기</button>'+
-              refineHelpTipHtml()+
+          '<div class="composer-box">'+
+            '<textarea id="prompt-input" class="prompt-textarea" rows="2" placeholder="궁금한 조건이 있으면 입력하십시오. 비워두고 바로 실행하면 핵심 내용을 자동으로 정리합니다.">'+esc(state.prompt)+'</textarea>'+
+            '<div class="composer-foot">'+
+              '<div class="composer-helper">'+
+                '<button type="button" class="refine-ghost-btn" data-action="refine-prompt">AI 질문 다듬기</button>'+
+                '<span class="composer-hint">모호한 요청을 파일 항목에 맞게 정리합니다</span>'+
+              '</div>'+
             '</div>'+
           '</div>'+
           starterHtml+
@@ -879,12 +864,6 @@ function setupView(){
     : '';
 
   const isCustomAdvanced=(state.task&&state.task!=='comprehensive'&&state.task!=='text')||(state.model&&state.model!=='auto');
-  const autoHero=d.cols?.length
-    ? '<section class="auto-hero-card">'+
-        '<div class="auto-hero-head"><span class="pane-badge out">기본 자동 분석</span><strong>질문을 입력하지 않아도 핵심 발견을 자동으로 찾아 정리합니다</strong></div>'+
-        '<p>비율·순위 역전, 값이 급변하는 기준선, 시계열 급등락·격차, 상위 집중도, 평균 이탈 항목을 일괄 점검해 보고서용 핵심 3~5건을 선별합니다.</p>'+
-      '</section>'
-    : '';
 
   const advancedSection='<details class="fold-box advanced-fold"'+(isCustomAdvanced?' open':'')+'>'+
     '<summary><span>세부 분석 · 모델 직접 선택'+(isCustomAdvanced?' — '+esc(taskDefs[state.task]?.label||'')+' · '+esc(curModel.name):' (선택 사항)')+'</span></summary>'+
@@ -909,18 +888,17 @@ function setupView(){
   '</details>';
 
   const runSummaryText=isCustomAdvanced
-    ? esc(taskDefs[state.task]?.label||'')+' · '+esc(curModel.name)+' ('+esc(curVersion)+')'
-    : (d.cols?.length?'자동 핵심 분석 (요청 입력 시 조건 계산)':'문서 구조화 · 요약');
+    ? esc(taskDefs[state.task]?.label||'')+' · '+esc(curModel.name)
+    : (d.cols?.length?'자동 핵심 분석':'문서 정리');
 
   return stepsBar('setup')+
     '<section class="card file-bar"><div class="file-info"><span class="ext-badge">'+esc(d.ext.toUpperCase())+'</span><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>'+esc(d.name||d.file)+'</strong><span class="kind-badge '+kind.cls+'">'+esc(kind.label)+'</span></div><small>'+esc(meta||'준비 완료')+'</small></div></div>'+
     '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">미리보기</button></div>'+fileListFoldHtml(d)+'</section>'+
     tip+
-    autoHero+
     promptSection+
     advancedSection+
     '<div class="run-bar">'+
-      '<span class="run-summary"><span class="dark-badge">적용</span>'+runSummaryText+'</span>'+
+      '<span class="run-summary"><span class="dark-badge">방식</span>'+runSummaryText+'</span>'+
       '<div class="run-actions"><button type="button" class="secondary-button" data-action="go" data-id="home">이전</button><button type="button" class="primary-button big" data-action="run-demo">결과 보기</button></div>'+
     '</div>';
 }
@@ -1184,10 +1162,7 @@ function buildResultData(d){
 
 function resultFileBarHtml(d){
   const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':'',d.mergedCount>1?d.mergedCount+'개 파일 포함':''].filter(Boolean).join(' · ');
-  const actions=['<button type="button" class="mini-btn" data-action="view-source">원본 전체 보기</button>'];
-  if(d.rawFile){
-    actions.push('<button type="button" class="mini-btn" data-action="open-raw-file">원본 열기 ↗</button>');
-  }
+  const actions=['<button type="button" class="mini-btn" data-action="view-source">미리보기</button>'];
   if(state.caseRef?.sourceUrl){
     actions.push('<a class="mini-btn link" href="'+esc(state.caseRef.sourceUrl)+'" target="_blank" rel="noopener noreferrer">공식 원문 ↗</a>');
   }
@@ -1225,34 +1200,24 @@ function renderFollowupRefineInner(){
   '</div>';
 }
 
-/* 3. 결과 화면 — [상단: 입력 파일 1줄 요약 바] + [전체 폭: 분석 결과(요약 · 차트 · 표)] */
+/* 3. 결과 화면 — 핵심 결론 우선 · 중복 제거 · 세부 근거 접기 */
 function resultsView(){
   const d=state.dataset;
   if(!d||!state.result)return homeView();
   const rep=buildResultData(d);
-  const selVer=getModelVersion(rep.m.id);
   const hasNegVal=rep.values.some(v=>(Number(v)||0)<0);
   const sumAbs=rep.values.reduce((a,b)=>a+Math.max(0,Number(b)||0),0)||1;
-  const maxAbsVal=Math.max(...rep.values.map(v=>Math.abs(Number(v)||0)),1);
   const chart=(rep.chartType==='line'||state.task==='forecast')
     ? svgLineChart(rep.labels,rep.values,rep.unit,rep.forecastFromIdx)
     : svgBarChart(rep.labels,rep.values,rep.unit);
-  const rows=rep.labels.map((l,i)=>{
-    const v=Number(rep.values[i])||0;
-    const barW=hasNegVal?Math.max(0,Math.min(100,(Math.abs(v)/maxAbsVal*100))).toFixed(1):Math.max(0,Math.min(100,(Math.max(0,v)/sumAbs*100))).toFixed(1);
-    const barColor=hasNegVal&&v<0?'#1b3c7c':palette[i%palette.length];
-    return '<tr><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td><td><div class="share-bar"><div class="share-track"><i style="width:'+barW+'%;background:'+barColor+'"></i></div><span class="num" style="min-width:40px">'+(hasNegVal?'':barW+'%')+'</span></div></td></tr>';
-  }).join('');
 
   const topAction=state.caseRef
     ? '<button type="button" class="secondary-button" data-action="go" data-id="cases">← 사례 목록</button>'
     : '<button type="button" class="secondary-button" data-action="go" data-id="setup">분석 설정 변경</button>';
 
-  const badges=(rep.isQuery?'<span class="tag real">Python 데이터 질의 연산</span>':rep.isCloudMl?'<span class="tag real">Python ML 실제 학습</span>':rep.isReal?'<span class="tag real">브라우저 실제 계산</span>':'')+
-    (rep.isCloudMl&&rep.colsTotal>1?'<span class="tag public">전체 '+rep.colsTotal+'개 열 반영</span>':'')+
-    (rep.usedLlm?'<span class="tag gov">Gemini 종합 요약</span>':'')+
-    (state.caseRef?'<span class="tag '+state.caseRef.badge+'">'+esc(state.caseRef.org)+'</span>':'')+
-    '<span class="tag ai">'+esc(rep.selectedModelName||rep.m.name)+(rep.isCloudMl?'':' · '+esc(selVer))+'</span>';
+  const badges=state.caseRef
+    ? '<span class="tag '+state.caseRef.badge+'">'+esc(state.caseRef.org)+'</span>'
+    : '';
 
   const noticeBar=rep.notice?'<div class="tip-bar warn"><span>'+esc(rep.notice)+'</span></div>':'';
   const fileBar=resultFileBarHtml(d);
@@ -1262,54 +1227,106 @@ function resultsView(){
       '<div class="result-head"><div class="result-head-title"><h1>추가 확인 필요</h1>'+badges+'</div>'+topAction+'</div>'+
       fileBar+
       noticeBar+
-      '<section class="clarify-box"><strong>지시문 또는 데이터 조건 확인이 필요합니다</strong><p>'+esc(rep.clarification)+'</p><div><button type="button" class="primary-button" data-action="go" data-id="setup">분석 설정으로 돌아가기</button></div></section>';
+      '<section class="clarify-box"><strong>요청 내용 또는 데이터 조건 확인이 필요합니다</strong><p>'+esc(rep.clarification)+'</p><div><button type="button" class="primary-button" data-action="go" data-id="setup">분석 설정으로 돌아가기</button></div></section>';
   }
 
-  const summaryBox=(rep.oneLine)
-    ? '<div class="summary-callout"><strong>'+(rep.usedLlm?'보고서 핵심 요약 (Gemini 검증 기반)':'핵심 요약')+'</strong>'+esc(rep.oneLine)+(rep.modelReason?'<span class="reason-line">선정 근거: '+esc(rep.modelReason)+'</span>':'')+'</div>'
+  const hasInsights=Array.isArray(rep.insights)&&rep.insights.length>0;
+  const summaryCallout=rep.oneLine
+    ? '<div class="summary-callout"><strong>핵심 요약</strong>'+esc(rep.oneLine)+'</div>'
     : '';
 
+  const insightsHtml=hasInsights
+    ? '<section class="card insights-box">'+
+        '<div class="insights-head"><h2>핵심 발견 ('+rep.insights.length+'건)</h2></div>'+
+        summaryCallout+
+        '<div class="insights-list">'+rep.insights.map((it,idx)=>
+          '<div class="insight-row">'+
+            '<span class="insight-num">'+(idx+1)+'</span>'+
+            '<div class="insight-body">'+
+              '<div class="insight-title-line"><span class="tag gov">'+esc(it.badge||'핵심 발견')+'</span><strong>'+esc(it.headline||'')+'</strong></div>'+
+              (it.detail?'<p>'+esc(it.detail)+'</p>':'')+
+            '</div>'+
+          '</div>'
+        ).join('')+'</div>'+
+      '</section>'
+    : '';
+
+  /* 우측 표: 실제 열 이름이 담긴 첫 번째 근거 표를 바로 표시해 "무슨 수치인지" 명확화 (중복 제거) */
+  let primaryTableHtml='';
+  let remainingTables=[];
+  if(rep.extraTables?.length){
+    const pt=rep.extraTables[0];
+    remainingTables=rep.extraTables.slice(1);
+    primaryTableHtml='<div class="result-table-caption"><span>'+esc(pt.title||'근거 데이터')+'</span><span class="snapshot-meta">'+pt.rows.length+'건</span></div>'+
+      '<div class="output-table-wrap"><table><thead><tr>'+pt.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+        pt.rows.map(r=>'<tr>'+r.map((cell,i)=>'<td>'+(i===0?'<strong>'+esc(cell)+'</strong>':esc(cell))+'</td>').join('')+'</tr>').join('')+
+      '</tbody></table></div>';
+  }else if(rep.extraRows?.length&&rep.extraCols?.length){
+    primaryTableHtml='<div class="result-table-caption"><span>'+esc(rep.extraTitle||'근거 데이터')+'</span><span class="snapshot-meta">'+rep.extraRows.length+'건</span></div>'+
+      '<div class="output-table-wrap"><table><thead><tr>'+rep.extraCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+        rep.extraRows.map(r=>'<tr>'+r.map((cell,i)=>'<td>'+(i===0?'<strong>'+esc(cell)+'</strong>':esc(cell))+'</td>').join('')+'</tr>').join('')+
+      '</tbody></table></div>';
+  }else{
+    const showShare=!hasNegVal&&rep.unit!=='%';
+    const valColLabel=rep.unit?('수치 ('+rep.unit+')'):'수치';
+    const fallbackRows=rep.labels.map((l,i)=>{
+      const v=Number(rep.values[i])||0;
+      const share=showShare?(Math.max(0,v)/sumAbs*100).toFixed(1)+'%':'';
+      return '<tr><td><strong>'+esc(l)+'</strong></td><td class="num">'+v.toLocaleString()+esc(rep.unit)+'</td>'+(showShare?'<td class="num">'+share+'</td>':'')+'</tr>';
+    }).join('');
+    primaryTableHtml='<div class="result-table-caption"><span>항목별 수치</span></div>'+
+      '<div class="output-table-wrap"><table><thead><tr><th>항목</th><th class="num">'+esc(valColLabel)+'</th>'+(showShare?'<th class="num">비중</th>':'')+'</tr></thead><tbody>'+fallbackRows+'</tbody></table></div>';
+  }
+
+  const scopeMeta=[
+    rep.kpi1?.[1]?'대상: '+rep.kpi1[1]:'',
+    rep.colsTotal>1?rep.colsTotal+'개 항목':''
+  ].filter(Boolean).join(' · ');
+
   const mainCard='<section class="card result-main-card">'+
-    '<div class="pane-label"><span class="pane-badge out">핵심 분석 결과</span><span class="snapshot-meta">'+esc(rep.kpi2[1])+'</span></div>'+
-    summaryBox+
+    '<div class="pane-label"><span class="pane-badge out">'+(hasInsights?'대표 차트 · 근거 표':'분석 결과')+'</span>'+(scopeMeta?'<span class="snapshot-meta">'+esc(scopeMeta)+'</span>':'')+'</div>'+
+    (!hasInsights?summaryCallout:'')+
     '<div class="result-visual-split">'+
       '<div class="output-visual" id="result-chart-wrap">'+chart+'</div>'+
-      '<div class="result-side-col">'+
-        '<div class="output-table-wrap"><table><thead><tr><th>구분</th><th class="num">수치</th><th>비중</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-        '<div class="export-row">'+
-          '<button type="button" class="primary-button" data-action="open-report">보고서 만들기</button>'+
-          '<button type="button" class="secondary-button" data-action="export-png">차트 이미지(PNG)</button>'+
-          '<button type="button" class="secondary-button" data-action="export-md">표 복사</button>'+
-          '<span class="export-sep" aria-hidden="true"></span>'+
-          '<button type="button" class="secondary-button" data-action="export-csv" title="데이터 레이크·엑셀용 CSV 추출">CSV</button>'+
-          '<button type="button" class="secondary-button" data-action="export-json" title="데이터 레이크 적재용 JSON 추출">JSON</button>'+
-        '</div>'+
+      '<div class="result-side-col">'+primaryTableHtml+'</div>'+
+    '</div>'+
+    '<div class="result-action-bar">'+
+      '<button type="button" class="primary-button" data-action="open-report">보고서 만들기</button>'+
+      '<div class="export-group">'+
+        '<button type="button" class="secondary-button" data-action="export-png">차트 저장</button>'+
+        '<button type="button" class="secondary-button" data-action="export-md">표 복사</button>'+
+        '<button type="button" class="secondary-button" data-action="export-csv">CSV</button>'+
+        '<button type="button" class="secondary-button" data-action="export-json">JSON</button>'+
       '</div>'+
     '</div>'+
   '</section>';
 
-  const extraChartsHtml=(rep.extraCharts?.length)
-    ? '<div class="multi-chart-grid">'+rep.extraCharts.map(ch=>{
-        const subSvg=ch.type==='line'
-          ? svgLineChart(ch.labels||[],ch.values||[],ch.unit||'',ch.forecast_from_idx)
-          : svgBarChart(ch.labels||[],ch.values||[],ch.unit||'');
-        return '<section class="card sub-chart-card"><h3>'+esc(ch.title||'보조 분석 차트')+'</h3><div class="output-visual">'+subSvg+'</div></section>';
-      }).join('')+'</div>'
-    : '';
-
-  const extraTablesHtml=(rep.extraTables?.length)
-    ? rep.extraTables.map(t=>
-        '<section class="card extra-card"><div class="extra-card-head"><h2>'+esc(t.title)+'</h2><span class="snapshot-meta">'+esc(rep.kpi1[1])+'</span></div>'+
-        '<div class="table-wrap"><table><thead><tr>'+t.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
-          t.rows.map(r=>'<tr>'+r.map((cell,i)=>'<td>'+(i===0?'<strong>'+esc(cell)+'</strong>':esc(cell))+'</td>').join('')+'</tr>').join('')+
-        '</tbody></table></div></section>'
-      ).join('')
-    : (rep.extraRows?.length&&rep.extraCols?.length)
-      ? '<section class="card extra-card"><div class="extra-card-head"><h2>'+esc(rep.extraTitle||'상세 계산 내역')+'</h2><span class="snapshot-meta">'+esc(rep.kpi1[1])+'</span></div>'+
-        '<div class="table-wrap"><table><thead><tr>'+rep.extraCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
-          rep.extraRows.map(r=>'<tr>'+r.map((cell,i)=>'<td>'+(i===0?'<strong>'+esc(cell)+'</strong>':esc(cell))+'</td>').join('')+'</tr>').join('')+
-        '</tbody></table></div></section>'
+  const extraChartsCount=rep.extraCharts?.length||0;
+  const extraTablesCount=remainingTables.length;
+  let moreDetailsFold='';
+  if(extraChartsCount||extraTablesCount){
+    const countLabel=[
+      extraChartsCount?'차트 '+extraChartsCount+'개':'',
+      extraTablesCount?'표 '+extraTablesCount+'개':''
+    ].filter(Boolean).join(' · ');
+    const subCharts=extraChartsCount
+      ? '<div class="multi-chart-grid" style="margin-top:0">'+rep.extraCharts.map(ch=>{
+          const subSvg=ch.type==='line'
+            ? svgLineChart(ch.labels||[],ch.values||[],ch.unit||'',ch.forecast_from_idx)
+            : svgBarChart(ch.labels||[],ch.values||[],ch.unit||'');
+          return '<section class="card sub-chart-card"><h3>'+esc(ch.title||'추가 차트')+'</h3><div class="output-visual">'+subSvg+'</div></section>';
+        }).join('')+'</div>'
       : '';
+    const subTables=extraTablesCount
+      ? remainingTables.map(t=>
+          '<section class="card extra-card"><div class="extra-card-head"><h2>'+esc(t.title)+'</h2><span class="snapshot-meta">'+t.rows.length+'건</span></div>'+
+          '<div class="table-wrap"><table><thead><tr>'+t.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+            t.rows.map(r=>'<tr>'+r.map((cell,i)=>'<td>'+(i===0?'<strong>'+esc(cell)+'</strong>':esc(cell))+'</td>').join('')+'</tr>').join('')+
+          '</tbody></table></div></section>'
+        ).join('')
+      : '';
+    moreDetailsFold='<details class="fold-box"><summary><span>추가 분석 차트 · 상세 표 더 보기 ('+countLabel+')</span></summary><div class="fold-body">'+subCharts+subTables+'</div></details>';
+  }
 
   const stdCode=state.stdTab==='json'?rep.standardJson:rep.standardMd;
   const stdSection=(rep.standardMd&&rep.standardJson)
@@ -1325,48 +1342,27 @@ function resultsView(){
       '</div></section>'
     : '';
 
-  const footNote=rep.isCloudMl
-    ? 'Cloud Run Python ML 백엔드에서 파일 전체 열을 학습·검증한 결과입니다.'
-    : rep.isReal
-      ? '브라우저 내부에서 직접 계산·변환한 결과입니다. (외부 서버 전송 없음)'
-      : state.caseRef
-        ? '공개 기관 사례 기반 시연 수치입니다.'
-        : '시연용 예시 결과입니다.';
-
-  const insightsHtml=(rep.insights?.length)
-    ? '<section class="card insights-box">'+
-        '<div class="insights-head"><h2>핵심 발견 사항 ('+rep.insights.length+'건)</h2><span class="snapshot-meta">데이터 자동 점검 결과</span></div>'+
-        '<div class="insights-list">'+rep.insights.map((it,idx)=>
-          '<div class="insight-row">'+
-            '<span class="insight-num">'+(idx+1)+'</span>'+
-            '<div class="insight-body">'+
-              '<div class="insight-title-line"><span class="tag gov">'+esc(it.badge||'핵심 발견')+'</span><strong>'+esc(it.headline||'')+'</strong></div>'+
-              (it.detail?'<p>'+esc(it.detail)+'</p>':'')+
-            '</div>'+
-          '</div>'
-        ).join('')+'</div>'+
-      '</section>'
-    : '';
-
   const canFollowup=backendStatus.online&&!state.caseRef&&Boolean(d.cols?.length);
   const historyPills=state.queryHistory.length
-    ? '<div class="followup-history"><span class="prompt-chip-label">질의 이력</span>'+state.queryHistory.slice(-4).map((q,i)=>'<span class="followup-pill" title="'+esc(q)+'">'+(i+1)+'. '+esc(q)+'</span>').join('')+'</div>'
+    ? '<div class="followup-history"><span class="prompt-chip-label">이전 질문</span>'+state.queryHistory.slice(-4).map((q,i)=>'<span class="followup-pill" title="'+esc(q)+'">'+(i+1)+'. '+esc(q)+'</span>').join('')+'</div>'
     : '';
   const suggestChips=(rep.suggestedFollowups?.length)
     ? '<div class="followup-suggest"><span class="prompt-chip-label">이어서 확인해 볼 질문</span>'+rep.suggestedFollowups.slice(0,3).map(q=>'<button type="button" class="prompt-chip" data-action="use-followup-chip" data-text="'+esc(q)+'">'+esc(q)+'</button>').join('')+'</div>'
     : '';
   const followupCard=canFollowup
     ? '<section class="card followup-card">'+
-        '<div class="followup-head"><h2>추가 질의 <span style="font-weight:500;color:var(--muted);font-size:12.5px">(현재 결과에서 이어서 묻기)</span></h2></div>'+
+        '<div class="followup-head"><h2>추가 질의</h2></div>'+
         historyPills+
         suggestChips+
         '<div id="followup-refine-stage">'+renderFollowupRefineInner()+'</div>'+
-        '<div class="prompt-input-row">'+
-          '<textarea id="followup-input" class="prompt-textarea" rows="1" placeholder="예: 최근 5년(2021~2025)만 다시 뽑아줘 / 상위 5개 항목만 비교해줘">'+esc(state.followupInput)+'</textarea>'+
-          '<div class="refine-btn-group">'+
-            '<button type="button" class="secondary-button prompt-send-btn" data-action="refine-followup">AI 다듬기</button>'+
-            refineHelpTipHtml()+
-            '<button type="button" class="primary-button prompt-send-btn" data-action="run-followup">추가 질의</button>'+
+        '<div class="composer-box">'+
+          '<textarea id="followup-input" class="prompt-textarea" rows="1" placeholder="현재 결과에서 더 확인하고 싶은 조건을 입력하십시오. (예: 최근 5년만 비교해줘)">'+esc(state.followupInput)+'</textarea>'+
+          '<div class="composer-foot">'+
+            '<div class="composer-helper">'+
+              '<button type="button" class="refine-ghost-btn" data-action="refine-followup">AI 질문 다듬기</button>'+
+              '<span class="composer-hint">질문을 파일 항목에 맞게 정리합니다</span>'+
+            '</div>'+
+            '<button type="button" class="primary-button composer-submit-btn" data-action="run-followup">추가 질의</button>'+
           '</div>'+
         '</div>'+
       '</section>'
@@ -1379,16 +1375,9 @@ function resultsView(){
     insightsHtml+
     mainCard+
     followupCard+
-    extraChartsHtml+
-    extraTablesHtml+
+    moreDetailsFold+
     stdSection+
-    '<details class="fold-box"><summary><span>모델 · 학습 정보 보기</span></summary><div class="fold-body"><div class="detail-grid">'+
-      '<div class="detail-item"><small>적용 모델 · 용도</small><p><strong>'+esc(rep.selectedModelName||rep.m.name)+'</strong> — '+esc(rep.modelReason||rep.m.easy)+'</p></div>'+
-      '<div class="detail-item"><small>학습 방식</small><p>'+esc(rep.m.learning)+'</p></div>'+
-      '<div class="detail-item"><small>선택 설정</small><p>'+esc(selVer)+'</p></div>'+
-    '</div></div></details>'+
-    '<div class="result-foot-bar">'+
-      '<span class="result-foot-note">'+footNote+'</span>'+
+    '<div class="result-foot-bar" style="justify-content:flex-end">'+
       '<div class="source-foot-actions">'+
         '<button type="button" class="primary-button" data-action="go" data-id="home">새 파일 분석</button>'+
         '<button type="button" class="secondary-button" data-action="go" data-id="cases">범정부 사례</button>'+
@@ -2114,7 +2103,7 @@ function openSourceModal(){
   const footEl=document.querySelector('#source-foot');
   revokeModalUrl();
 
-  titleEl.textContent=(d.sample?'샘플 원본: ':'원본 문서: ')+(d.file||d.name);
+  titleEl.textContent='미리보기: '+(d.file||d.name);
   const metaParts=[d.ext?.toUpperCase(),d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':''].filter(Boolean);
   metaEl.textContent=metaParts.join(' · ');
 
@@ -2123,39 +2112,37 @@ function openSourceModal(){
     bodyEl.innerHTML='<img src="'+activeModalBlobUrl+'" alt="'+esc(d.file)+'">';
   }else if(d.rawFile&&['wav','mp3','m4a'].includes(d.ext)){
     activeModalBlobUrl=URL.createObjectURL(d.rawFile);
-    bodyEl.innerHTML='<div class="empty-source"><p style="margin-bottom:12px">업로드한 음성 원본입니다.</p><audio controls src="'+activeModalBlobUrl+'" style="width:100%"></audio></div>';
+    bodyEl.innerHTML='<div class="empty-source"><p style="margin-bottom:12px">업로드한 음성 파일입니다.</p><audio controls src="'+activeModalBlobUrl+'" style="width:100%"></audio></div>';
   }else if(d.separateTables&&d.multiTables?.length>1){
     bodyEl.innerHTML=d.multiTables.map((t,idx)=>{
       let cols=t.columns||[],rows=[];
       try{const pr=parseCsv(String(t.csv_text||'').replace(/^\uFEFF/,''));if(pr.length>=2){cols=pr.shift();rows=pr;}}catch{}
-      const showCols=cols.slice(0,20);
-      return '<div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong style="display:block;font-size:13.5px;margin-bottom:8px;color:var(--blue)">파일 '+(idx+1)+'. '+esc(t.filename)+' ('+t.rows.toLocaleString()+'행 · '+t.cols+'열)</strong>'+
-        '<div class="table-wrap"><table><thead><tr>'+showCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
-          rows.slice(0,15).map(r=>'<tr>'+showCols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
-        '</tbody></table></div></div>';
+      const showCols=cols.slice(0,200);
+      return '<div class="preview-file-head">파일 '+(idx+1)+'. '+esc(t.filename)+' ('+t.rows.toLocaleString()+'행 · '+t.cols+'열)</div>'+
+        '<table class="preview-table"><thead><tr>'+showCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+          rows.slice(0,30).map(r=>'<tr>'+showCols.map((_,i)=>'<td title="'+esc(r[i]??'')+'">'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
+        '</tbody></table>';
     }).join('');
   }else if(d.cols?.length&&d.rows?.length){
     const limit=Math.min(d.rows.length,200);
-    const showCols=d.cols.slice(0,50);
-    const capNote=(d.rows.length>limit||d.cols.length>50)
-      ? '<p class="empty-source" style="padding:12px 16px">전체 '+d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열 중 상위 '+limit+'행 · 앞 '+showCols.length+'열만 미리보기로 표시했습니다.</p>'
+    const showCols=d.cols.slice(0,200);
+    const capNote=(d.rows.length>limit||d.cols.length>200)
+      ? '<div class="empty-source">전체 '+d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열 중 상위 '+limit+'행 · 앞 '+showCols.length+'열을 표시합니다. 좌우·상하로 스크롤해 전체 열을 확인할 수 있습니다.</div>'
       : '';
-    bodyEl.innerHTML='<div class="table-wrap"><table><thead><tr>'+showCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
-      d.rows.slice(0,limit).map(r=>'<tr>'+showCols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
-    '</tbody></table></div>'+capNote;
+    bodyEl.innerHTML='<table class="preview-table"><thead><tr>'+showCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+      d.rows.slice(0,limit).map(r=>'<tr>'+showCols.map((_,i)=>'<td title="'+esc(r[i]??'')+'">'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table>'+capNote;
   }else if(d.rawText||d.textPreview){
     bodyEl.innerHTML='<pre>'+esc(d.rawText||d.textPreview)+'</pre>';
   }else{
-    bodyEl.innerHTML='<div class="empty-source"><p><strong>'+esc(d.file)+'</strong> ('+esc((d.ext||'').toUpperCase())+') 파일은 브라우저 내 텍스트 미리보기를 지원하지 않는 형식입니다.</p><p style="margin-top:8px">아래 <strong>원본 파일 열기</strong> 버튼으로 PDF는 새 탭에서 열고, HWPX·DOCX·PPTX·Excel 파일은 내려받아 확인할 수 있습니다.</p></div>';
+    bodyEl.innerHTML='<div class="empty-source"><p><strong>'+esc(d.file)+'</strong> ('+esc((d.ext||'').toUpperCase())+') 파일은 브라우저 미리보기를 지원하지 않는 형식입니다.</p></div>';
   }
 
   const leftBtns=[];
-  if(d.rawFile)leftBtns.push('<button type="button" class="primary-button" data-action="open-raw-file">원본 파일 열기 ↗</button>');
-  leftBtns.push('<button type="button" class="secondary-button" data-action="download-source">원본 내려받기</button>');
   if(state.caseRef?.sourceUrl){
     leftBtns.push('<a class="secondary-button" href="'+esc(state.caseRef.sourceUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(state.caseRef.sourceLabel||'공식 사례 원문')+' ↗</a>');
   }
-  footEl.innerHTML='<div class="source-foot-actions">'+leftBtns.join('')+'</div><button type="button" class="secondary-button" data-action="close-source">닫기</button>';
+  footEl.innerHTML=(leftBtns.length?'<div class="source-foot-actions">'+leftBtns.join('')+'</div>':'')+'<button type="button" class="secondary-button" data-action="close-source">닫기</button>';
   sdlg.showModal();
 }
 
