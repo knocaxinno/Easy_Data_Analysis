@@ -16,6 +16,7 @@ from backend.llm_planner import (
     LLM_SMART_MODEL,
     check_access_allowed,
     generate_doc_qa,
+    generate_multi_query_code,
     generate_query_code,
     is_llm_available,
     plan_from_prompt,
@@ -30,7 +31,8 @@ from backend.ml_engine import (
     profile_dataframe,
     run_tabular_analysis,
 )
-from backend.query_engine import execute_query_code
+from backend.preprocess_engine import prepare_multi_tables, run_separate_tables_summary
+from backend.query_engine import execute_multi_query_code, execute_query_code
 from backend.schemas import (
     AnalysisPlan,
     AnalysisResult,
@@ -318,6 +320,102 @@ async def api_analyze_json(req: JsonAnalyzeRequest) -> AnalysisResult:
     return _execute_tabular_pipeline(
         fname, raw, req.prompt, req.task, req.model, req.target_col, req.access_code
     )
+
+
+@app.post("/api/prepare-tables")
+async def api_prepare_tables(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    items: list[tuple[str, bytes]] = []
+    total_size = 0
+    for f in files[:10]:
+        fname, raw = await _read_upload(f)
+        total_size += len(raw)
+        if total_size > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="전체 파일 용량이 15MB를 초과했습니다.")
+        items.append((fname, raw))
+    try:
+        return prepare_multi_tables(items)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"표 자동 정리 실패: {exc}") from exc
+
+
+class MultiTableItem(BaseModel):
+    filename: str
+    csv_text: str
+
+
+class MultiTableAnalyzeRequest(BaseModel):
+    tables: list[MultiTableItem]
+    prompt: str = ""
+    task: str = "comprehensive"
+    model: str = "auto"
+    access_code: str = ""
+
+
+@app.post("/api/analyze-multi", response_model=AnalysisResult)
+async def api_analyze_multi(req: MultiTableAnalyzeRequest) -> AnalysisResult:
+    if not req.tables:
+        raise HTTPException(status_code=400, detail="분석할 표 데이터가 없습니다.")
+    loaded: list[tuple[str, Any]] = []
+    total_bytes = 0
+    for item in req.tables[:5]:
+        raw = item.csv_text.encode("utf-8")
+        total_bytes += len(raw)
+        if total_bytes > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="전송 데이터 크기가 15MB를 초과했습니다.")
+        fname = item.filename if item.filename.lower().endswith(".csv") else f"{item.filename}.csv"
+        try:
+            df = load_dataframe(fname, raw)
+            if not df.empty:
+                loaded.append((item.filename, df))
+        except Exception:
+            continue
+    if not loaded:
+        raise HTTPException(status_code=400, detail="유효한 표 데이터를 읽지 못했습니다.")
+
+    plan = AnalysisPlan(
+        data_type="tabular",
+        status="ready",
+        analysis=AnalysisSpec(task="comprehensive", model="auto"),
+    )
+
+    result: AnalysisResult | None = None
+    used_llm = False
+    if req.prompt.strip() and is_llm_available():
+        allowed, _ = check_access_allowed(req.access_code)
+        if allowed:
+            dfs_map = {fn: df for fn, df in loaded}
+            profiles = [{"filename": fn, "profile": profile_dataframe(df)} for fn, df in loaded]
+            last_err = ""
+            for _ in range(2):
+                code, ok_gen, gen_err = generate_multi_query_code(
+                    req.prompt, profiles, prev_error=last_err
+                )
+                if not ok_gen:
+                    last_err = gen_err
+                    break
+                try:
+                    result = execute_multi_query_code(code, dfs_map, plan)
+                    used_llm = True
+                    break
+                except Exception as exc:
+                    last_err = f"{type(exc).__name__}: {exc}"
+            if result is None:
+                print(f"[MULTI_QUERY_FALLBACK] err={last_err}", flush=True)
+
+    if result is None:
+        result = run_separate_tables_summary(loaded, plan)
+        if is_llm_available():
+            allowed, _ = check_access_allowed(req.access_code)
+            if allowed:
+                summary_text, summarized = summarize_analysis_result(req.prompt, result)
+                if summarized:
+                    result.report_summary = summary_text
+                    used_llm = True
+
+    result.used_llm = used_llm
+    return result
 
 
 class PromptRefineRequest(BaseModel):

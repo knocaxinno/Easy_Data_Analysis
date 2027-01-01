@@ -22,7 +22,15 @@
 
 ### 2027-01-01
 
-#### 1. `gemini-helium` 혼합 배치 제거 및 `gemini-3.5-flash-lite` 단일 모델 전환
+#### 1. 무클릭(0-Click) 자동 전처리 · 값 기반 자동 연결 · 단위 통일 · 무관한 다중 표 개별 분석
+- **배경**: 열 이름이 다르거나(`시도명`↔`지역`), 배수 단위가 다르거나(`천원`↔`백만원`), 공통 기준이 없는 CSV·Excel 여러 개를 올릴 때 사용자가 열을 직접 고르지 않고도 자동 전처리·안전 분기되도록 개선 요청.
+- **변경 내역**:
+  - `backend/preprocess_engine.py` 신설 및 `POST /api/prepare-tables` 추가: 상단 제목줄·단위행·합계행 자동 정리, 명시된 동일 차원 배수 단위(`원/천원/백만원/억원`, `배럴/천배럴`, `톤/천톤`, `kWh/MWh` 등) 자동 환산, 셀 값 교집합·행정구역/연도 정규화(`서울특별시`→`서울`, `2025년`→`2025`) 기반 자동 열 연결 및 1:N 중복 키 선집계 구현.
+  - 공통 값이 전혀 없는 무관한 표 2개 이상은 탈락·억지 결합 대신 `separate` 모드로 전체 보존하고, `POST /api/analyze-multi`(개별 요약 + 읽기 전용 `dfs` 다중 표 질의 샌드박스)로 파일별 분리 분석 구현 (`backend/query_engine.py`, `backend/llm_planner.py`, `backend/main.py`).
+  - 프론트엔드 `acceptFiles`, 설정 화면 1줄 자동 정리 요약 배너, 다중 표 미리보기, AI 다듬기 스키마 연동 (`app.js`).
+- **검증**: Cloud Run 라이브 환경에서 ① `시도명`↔`지역` 자동 연결 + `천원→백만원` 단위 통일 + 제목·합계행 제거, ② 무관한 표 2개 개별 분석(`공통 연결 기준이 없어 2개 파일을 각각 나누어 분석합니다`) 모두 정상 통과 확인.
+
+#### 2. `gemini-helium` 혼합 배치 제거 및 `gemini-3.5-flash-lite` 단일 모델 전환 (`86b2fc3`)
 - **배경**: `gemini-helium`의 비용 대비 체감 품질 차이가 크지 않아 과금 절감을 위해 상위 모델 분리를 해제 요청.
 - **변경 내역**: Cloud Run 환경 변수에서 `GEMINI_SMART_MODEL`, `DAILY_SMART_REFINE_LIMIT`를 제거해 코드 재빌드 없이 전 단계를 `gemini-3.5-flash-lite` 단일 모델로 즉시 전환.
 - **검증**: `/api/health`에서 `llm_model`, `llm_smart_model` 모두 `gemini-3.5-flash-lite`로 단일화된 상태 확인.

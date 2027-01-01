@@ -329,3 +329,75 @@ def execute_query_code(
         report_summary=summary,
         used_llm=True,
     )
+
+
+def execute_multi_query_code(
+    raw_code: str,
+    dfs: dict[str, pd.DataFrame],
+    plan: AnalysisPlan,
+    timeout_sec: float = 12.0,
+) -> AnalysisResult:
+    code = strip_code_fences(raw_code)
+    tree = validate_query_code(code)
+    compiled = compile(tree, "<pandas_multi_query_sandbox>", "exec")
+
+    sandbox_globals: dict[str, Any] = {
+        "__builtins__": dict(_SAFE_BUILTINS),
+        "pd": _build_safe_pd(),
+        "np": _build_safe_np(),
+        "math": math,
+        "re": re,
+    }
+    exec(compiled, sandbox_globals, sandbox_globals)
+    fn = sandbox_globals.get("run_query")
+    if not callable(fn):
+        raise ValueError("run_query 함수를 호출할 수 없습니다.")
+
+    dfs_copy = {k: v.copy(deep=True) for k, v in dfs.items()}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(fn, dfs_copy)
+        try:
+            raw_res = future.result(timeout=timeout_sec)
+        except concurrent.futures.TimeoutError as exc:
+            raise TimeoutError(f"다중 표 질의 연산이 제한 시간({int(timeout_sec)}초)을 초과했습니다.") from exc
+
+    if not isinstance(raw_res, dict):
+        raise ValueError("run_query(dfs)는 dict 결과를 반환해야 합니다.")
+
+    title = str(raw_res.get("title") or "다중 파일 개별 분석 결과")[:80]
+    chart = _normalize_chart(raw_res.get("chart"), title)
+    extra_charts = [
+        _normalize_chart(ch, f"{title} 보조 차트 {i + 1}")
+        for i, ch in enumerate((raw_res.get("extra_charts") or [])[:2])
+        if isinstance(ch, dict) and ch.get("labels") and ch.get("values")
+    ]
+    tables = _normalize_tables(raw_res.get("tables"))
+
+    raw_metrics = raw_res.get("metrics") if isinstance(raw_res.get("metrics"), dict) else {}
+    metrics: dict[str, Any] = {
+        "files_analyzed": len(dfs),
+        "rows_used": int(sum(len(v) for v in dfs.values())),
+        "notice": f"공통 연결 기준이 없어 {len(dfs)}개 파일을 각각 나누어 분석했습니다.",
+    }
+    for k, v in list(raw_metrics.items())[:8]:
+        ks = str(k)[:32]
+        if ks not in ("notice",):
+            metrics[ks] = _to_safe_cell(v)
+
+    summary = str(raw_res.get("summary") or "").strip()[:1200]
+    if not summary:
+        summary = f"공통 연결 기준이 없어 {len(dfs)}개 파일을 각각 나누어 분석하고 {len(tables)}개 결과 표를 산출했습니다."
+
+    return AnalysisResult(
+        status="ok",
+        executed_plan=plan,
+        selected_model="다중 파일 개별 질의 엔진",
+        selected_model_reason="공통 연결 기준이 없는 표들을 억지로 합치지 않고 파일별로 나누어 계산했습니다.",
+        metrics=metrics,
+        model_comparison=[],
+        chart=chart,
+        extra_charts=extra_charts,
+        tables=tables,
+        report_summary=summary,
+        used_llm=True,
+    )

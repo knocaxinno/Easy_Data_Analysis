@@ -545,6 +545,7 @@ function formatBytes(bytes){
 
 function availableTasks(d){
   if(!d)return [];
+  if(d.separateTables)return ['comprehensive'];
   if(d.sample){
     if(d.cols?.length&&!d.tasks.includes('comprehensive'))return ['comprehensive',...d.tasks];
     return d.tasks;
@@ -660,6 +661,13 @@ function detectCleanTabularForStarters(d){
 
 function buildDynamicStarters(d){
   if(!d)return [];
+  if(d.separateTables&&d.multiTables?.length>1){
+    return [
+      '업로드한 '+d.multiTables.length+'개 파일의 핵심 수치를 파일별로 비교 정리해줘',
+      '각 파일에서 가장 높거나 눈에 띄는 상위 5개 항목씩 뽑아줘',
+      '파일별 데이터 규모와 주요 특징을 한눈에 요약해줘'
+    ];
+  }
   if(!d.cols?.length||state.task==='text'){
     const multi=d.sourceFiles?.length>1;
     const h=(d.docInfo?.headings||[]).find(x=>String(x||'').trim().length>=3);
@@ -789,15 +797,17 @@ function setupView(){
   const visibleExtras=state.showAllModels?otherModels:(isExtraSelected?[curModel]:[]);
   const hiddenCount=otherModels.length-visibleExtras.length;
   const kind=fileKind(d);
-  const meta=[d.size,d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':'',d.mergedCount>1?d.mergedCount+'개 파일 병합':''].filter(Boolean).join(' · ');
+  const meta=[d.size,d.separateTables?(d.multiTables?.length||d.mergedCount||2)+'개 파일 개별 분석':(d.cols?.length?d.rows.length.toLocaleString()+'행 · '+d.cols.length+'열':d.textLength?'약 '+d.textLength.toLocaleString()+'자':''),(!d.separateTables&&d.mergedCount>1)?d.mergedCount+'개 파일 자동 통합':''].filter(Boolean).join(' · ');
 
   let tip='';
-  if(d.htmlTableExtracted){
+  if(d.preprocessSummary){
+    tip='<div class="tip-bar '+(d.separateTables?'warn':'ok')+'"><span>'+esc(d.preprocessSummary)+'</span></div>';
+  }else if(d.htmlTableExtracted){
     tip='<div class="tip-bar ok"><span>HTML 표 추출 완료 — CSV로 바로 저장하거나 바로 분석할 수 있습니다.</span><button type="button" class="secondary-button" data-action="export-html-csv" style="min-height:32px;padding:5px 12px;font-size:12.5px">CSV 저장</button></div>';
   }else if(backendStatus.online){
     const msg=d.cols?.length
-      ? 'Cloud Run Python 엔진 연결됨 — 직접 요청을 입력하면 조건에 맞춰 바로 계산하고, 비워두면 선택한 분석 항목을 실행합니다.'
-      : 'Cloud Run Python 문서 엔진 연결됨 — HWPX·DOCX·PDF·TXT를 표준 MD·JSON 구조로 변환합니다.';
+      ? 'Cloud Run 엔진 연결됨 — 직접 요청을 입력하면 조건에 맞춰 계산하고, 비워두면 선택한 분석 항목을 실행합니다.'
+      : 'Cloud Run 문서 엔진 연결됨 — HWPX·DOCX·PDF·TXT를 표준 MD·JSON 구조로 변환합니다.';
     tip='<div class="tip-bar ok"><span>'+esc(msg)+'</span></div>';
   }else if(d.parsedInBrowser){
     const msg=d.cols?.length
@@ -1779,10 +1789,106 @@ async function acceptFiles(fileList){
   if(!files.length)return;
   if(files.length===1){await acceptFile(files[0]);return;}
   const seq=++readSeq;
+  const tabExts=['csv','xlsx','xls'];
   const docExts=['hwpx','hwp','docx','doc','pdf','txt','md','markdown','html','htm','xml','json','jsonl','pptx','ppt'];
   const getExt=f=>(f.name.includes('.')?f.name.split('.').pop():'').toLowerCase();
 
-  // 1) Try tabular multi-file merge first if 2+ CSV/XLSX files were selected
+  // 1) Zero-click server auto-preprocessing for 2+ tabular files (CSV/XLSX/XLS)
+  const tabFiles=files.filter(f=>tabExts.includes(getExt(f)));
+  if(tabFiles.length>=2&&backendStatus.online){
+    const totalBytes=tabFiles.reduce((a,f)=>a+(f.size||0),0);
+    if(totalBytes<=15*1024*1024){
+      toast(tabFiles.length+'개 표 파일을 자동으로 정리하고 있습니다...');
+      try{
+        const fd=new FormData();
+        tabFiles.forEach(f=>fd.append('files',f,f.name));
+        const res=await fetch(apiBase+'/api/prepare-tables',{method:'POST',body:fd});
+        if(seq!==readSeq)return;
+        if(res.ok){
+          const data=await res.json();
+          if(seq!==readSeq)return;
+          const sizeMap=new Map(files.map(f=>[f.name,formatBytes(f.size)]));
+          const tabNameSet=new Set(tabFiles.map(f=>f.name));
+          const serverFiles=Array.isArray(data.source_files)?data.source_files:[];
+          const serverMap=new Map(serverFiles.map(s=>[s.name,s]));
+          const sourceFiles=files.map(f=>{
+            const sf=serverMap.get(f.name);
+            if(sf)return {name:f.name,size:sizeMap.get(f.name)||'',ext:getExt(f),included:sf.included!==false,note:sf.note||''};
+            return {name:f.name,size:sizeMap.get(f.name)||'',ext:getExt(f),included:tabNameSet.has(f.name),note:tabNameSet.has(f.name)?'포함됨':'표 형식 아님'};
+          });
+          if(data.mode==='separate'&&Array.isArray(data.tables)&&data.tables.length>=2){
+            let firstCols=[],firstRows=[];
+            try{
+              const pr=parseCsv(String(data.tables[0].csv_text||'').replace(/^\uFEFF/,''));
+              if(pr.length>=2){firstCols=pr.shift().map((c,i)=>c||'열 '+(i+1));firstRows=pr;}
+            }catch{}
+            const d={
+              file:data.filename||(tabFiles[0].name+' 외 '+(data.tables.length-1)+'건'),
+              name:data.filename||(tabFiles[0].name+' 외 '+(data.tables.length-1)+'건'),
+              ext:'csv',
+              sample:false,
+              rawFile:null,
+              rawFiles:tabFiles,
+              sourceFiles,
+              multiTables:data.tables,
+              separateTables:true,
+              preprocessSummary:data.summary_line||('공통 연결 기준이 없어 '+data.tables.length+'개 파일을 각각 나누어 분석합니다'),
+              uploadBlob:null,
+              rawText:'',
+              size:formatBytes(totalBytes),
+              cols:firstCols,
+              rows:firstRows,
+              mergedCount:data.tables.length,
+              tasks:['comprehensive'],
+              textPreview:'',
+              textLength:0,
+              htmlTableExtracted:false,
+              parsedInBrowser:true,
+              docInfo:null
+            };
+            openDataset(d);
+            toast(d.preprocessSummary);
+            return;
+          }
+          if(data.merged_csv){
+            const pr=parseCsv(String(data.merged_csv).replace(/^\uFEFF/,''));
+            const mCols=pr.length?pr.shift().map((c,i)=>c||'열 '+(i+1)):(data.columns||[]);
+            const mRows=pr;
+            const label=data.filename||(tabFiles[0].name.replace(/\.[^.]+$/,'')+' 외 '+(tabFiles.length-1)+'건 통합.csv');
+            const d={
+              file:label,
+              name:label,
+              ext:'csv',
+              sample:false,
+              rawFile:null,
+              rawFiles:tabFiles,
+              sourceFiles,
+              multiTables:null,
+              separateTables:false,
+              preprocessSummary:data.summary_line||'',
+              uploadBlob:new Blob([data.merged_csv],{type:'text/csv;charset=utf-8'}),
+              rawText:String(data.merged_csv).slice(0,120000),
+              size:formatBytes(totalBytes),
+              cols:mCols,
+              rows:mRows,
+              mergedCount:sourceFiles.filter(s=>s.included!==false).length,
+              tasks:['comprehensive','classify','predict','forecast','anomaly','cluster'],
+              textPreview:'',
+              textLength:0,
+              htmlTableExtracted:false,
+              parsedInBrowser:true,
+              docInfo:null
+            };
+            openDataset(d);
+            toast(data.summary_line||(tabFiles.length+'개 파일을 자동으로 통합했습니다.'));
+            return;
+          }
+        }
+      }catch{}
+    }
+  }
+
+  // 1-b) Offline / fallback browser merge for 2+ CSV/XLSX files
   const parsed=[];
   const tabNames=new Set();
   let totalTabBytes=0;
@@ -1976,6 +2082,16 @@ function openSourceModal(){
   }else if(d.rawFile&&['wav','mp3','m4a'].includes(d.ext)){
     activeModalBlobUrl=URL.createObjectURL(d.rawFile);
     bodyEl.innerHTML='<div class="empty-source"><p style="margin-bottom:12px">업로드한 음성 원본입니다.</p><audio controls src="'+activeModalBlobUrl+'" style="width:100%"></audio></div>';
+  }else if(d.separateTables&&d.multiTables?.length>1){
+    bodyEl.innerHTML=d.multiTables.map((t,idx)=>{
+      let cols=t.columns||[],rows=[];
+      try{const pr=parseCsv(String(t.csv_text||'').replace(/^\uFEFF/,''));if(pr.length>=2){cols=pr.shift();rows=pr;}}catch{}
+      const showCols=cols.slice(0,20);
+      return '<div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong style="display:block;font-size:13.5px;margin-bottom:8px;color:var(--blue)">파일 '+(idx+1)+'. '+esc(t.filename)+' ('+t.rows.toLocaleString()+'행 · '+t.cols+'열)</strong>'+
+        '<div class="table-wrap"><table><thead><tr>'+showCols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+          rows.slice(0,15).map(r=>'<tr>'+showCols.map((_,i)=>'<td>'+esc(r[i]??'')+'</td>').join('')+'</tr>').join('')+
+        '</tbody></table></div></div>';
+    }).join('');
   }else if(d.cols?.length&&d.rows?.length){
     const limit=Math.min(d.rows.length,200);
     const showCols=d.cols.slice(0,50);
@@ -2064,6 +2180,20 @@ function updateFollowupRefineStage(){
   }
 }
 
+function buildRefineSchema(d){
+  if(d.separateTables&&d.multiTables?.length>1){
+    const columns=d.multiTables.flatMap(t=>(t.columns||[]).slice(0,30).map(c=>'['+t.filename+'] '+c)).slice(0,250);
+    const sampleRows=d.multiTables.slice(0,3).map(t=>Object.assign({'_파일명':t.filename},(t.sample_rows&&t.sample_rows[0])||{}));
+    return {columns,sampleRows};
+  }
+  const sampleRows=(d.rows||[]).slice(0,2).map(r=>{
+    const obj={};
+    (d.cols||[]).slice(0,25).forEach((c,i)=>{obj[c]=r[i]??'';});
+    return obj;
+  });
+  return {columns:(d.cols||[]).slice(0,250),sampleRows};
+}
+
 async function submitFollowupRefine(rawText){
   if(state.refiningFollowup)return;
   const text=(rawText??state.followupInput??'').trim();
@@ -2075,11 +2205,7 @@ async function submitFollowupRefine(rawText){
   const seq=++followupRefineSeq;
   state.refiningFollowup=true;
   updateFollowupRefineStage();
-  const sampleRows=(d.rows||[]).slice(0,2).map(r=>{
-    const obj={};
-    (d.cols||[]).slice(0,25).forEach((c,i)=>{obj[c]=r[i]??'';});
-    return obj;
-  });
+  const schema=buildRefineSchema(d);
   const history=state.queryHistory.slice(-4).map(q=>({role:'user',text:q}));
   if(state.followupRefined){
     history.push({role:'refined_current',text:state.followupRefined});
@@ -2090,8 +2216,8 @@ async function submitFollowupRefine(rawText){
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
         filename:d.file||d.name||'data.csv',
-        columns:(d.cols||[]).slice(0,250),
-        sample_rows:sampleRows,
+        columns:schema.columns,
+        sample_rows:schema.sampleRows,
         user_input:text,
         history
       })
@@ -2148,11 +2274,7 @@ async function submitPromptRefine(rawText,isChatTurn=true){
   state.refiningPrompt=true;
   updatePromptStage();
 
-  const sampleRows=(d.rows||[]).slice(0,2).map(r=>{
-    const obj={};
-    (d.cols||[]).slice(0,25).forEach((c,i)=>{obj[c]=r[i]??'';});
-    return obj;
-  });
+  const schema=buildRefineSchema(d);
   const history=state.promptChat.slice(-6).map(m=>({role:m.role,text:m.text}));
   if(state.refinedPrompt){
     history.push({role:'refined_current',text:state.refinedPrompt});
@@ -2163,8 +2285,8 @@ async function submitPromptRefine(rawText,isChatTurn=true){
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
         filename:d.file||d.name||'data.csv',
-        columns:(d.cols||[]).slice(0,250),
-        sample_rows:sampleRows,
+        columns:schema.columns,
+        sample_rows:schema.sampleRows,
         user_input:text,
         history
       })
@@ -2279,7 +2401,20 @@ async function runDemo(isFollowup=false){
   const timeoutId=setTimeout(()=>ctrl.abort(),75000);
   try{
     let res;
-    if(isTabular&&d.cols?.length&&d.rows?.length){
+    if(isTabular&&d.separateTables&&d.multiTables?.length>1){
+      res=await fetchWithRetry(apiBase+'/api/analyze-multi',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          tables:d.multiTables.map(t=>({filename:t.filename,csv_text:t.csv_text})),
+          prompt:backendPrompt,
+          task:state.task||'comprehensive',
+          model:state.model||'auto',
+          access_code:state.accessCode||''
+        }),
+        signal:ctrl.signal
+      });
+    }else if(isTabular&&d.cols?.length&&d.rows?.length){
       const targetName=(state.task!=='comprehensive'&&Number.isInteger(state.targetCol)&&d.cols?.[state.targetCol])?d.cols[state.targetCol]:'';
       const csvText=toCsv(d.cols,d.rows.slice(0,15000)).replace(/^\uFEFF/,'');
       res=await fetchWithRetry(apiBase+'/api/analyze-json',{

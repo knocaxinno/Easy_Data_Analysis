@@ -455,6 +455,63 @@ def generate_query_code(
         return "", False, err_msg
 
 
+def generate_multi_query_code(
+    prompt: str,
+    file_profiles: list[dict[str, Any]],
+    prev_error: str = "",
+) -> tuple[str, bool, str]:
+    """Generate `def run_query(dfs):` for multiple unrelated tables analyzed separately."""
+    if not prompt.strip() or not is_llm_available():
+        return "", False, "LLM 미연동"
+
+    sys_msg = (
+        "당신은 공공데이터 Python(Pandas) 분석 코드 작성자입니다. "
+        "서로 공통 연결 기준이 없는 여러 개의 표(`dfs: dict[str, pd.DataFrame]`)를 받아, "
+        "억지로 병합(merge)하지 않고 파일별로 나누어 분석하는 함수 `def run_query(dfs):` 코드만 출력하십시오.\n"
+        "엄수 규칙:\n"
+        "1) `import`, `while`, `with`, `class`, 밑줄(`_`) 속성, 파일·네트워크·시스템 호출(`open`, `read_*`, `to_*`, `eval`, `exec`, `query`) 절대 금지.\n"
+        "2) 전역 `pd`, `np`, `math`, `re` 바로 사용. `dfs`의 키는 제공된 `filename` 문자열 그대로입니다.\n"
+        "3) 두 표에 공통 키가 없으므로 억지 `pd.merge`를 하지 말고, 각 파일(`dfs[fname]`)에서 요청 조건에 해당하는 핵심 지표를 각각 계산한 뒤 한 차트와 파일별 결과표(`tables`)로 정리하십시오.\n"
+        "4) 반환 dict 구조: {'title': ..., 'chart': {'type': 'bar'|'line', 'title': ..., 'labels': [...], 'values': [...], 'unit': ...}, "
+        "'tables': [{'title': '파일명별 결과표', 'columns': [...], 'rows': [[...]]}], 'metrics': {...}, 'summary': '파일별 확정 수치와 비교 2~4문장'}\n"
+        "5) 코드는 반드시 75줄 이내로 간결하게 작성하고 마크다운 설명 없이 Python 코드만 출력하십시오."
+    )
+    compact_files = [
+        {
+            "filename": fp["filename"],
+            **_trim_profile_for_llm(fp["profile"], prompt),
+        }
+        for fp in file_profiles[:5]
+    ]
+    payload: dict[str, Any] = {
+        "user_prompt": prompt.strip()[:800],
+        "files": compact_files,
+    }
+    if prev_error:
+        payload["previous_execution_error_to_fix"] = (
+            prev_error[:400] + " (55줄 이내의 단순한 구문으로 다시 작성하십시오.)"
+        )
+
+    try:
+        resp, _ = _generate_with_fallback(
+            "multi_query_codegen",
+            LLM_SMART_MODEL,
+            json.dumps(payload, ensure_ascii=False),
+            {
+                "system_instruction": sys_msg,
+                "temperature": 0.05,
+                "max_output_tokens": 6000,
+            },
+            limit_thinking=True,
+        )
+        code = (resp.text or "").strip()
+        if not code:
+            return "", False, "빈 코드 반환"
+        return code, True, ""
+    except Exception as exc:
+        return "", False, f"{type(exc).__name__}: {exc}"
+
+
 def refine_user_prompt(
     filename: str,
     columns: list[str],
