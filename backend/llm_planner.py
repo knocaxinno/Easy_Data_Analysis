@@ -723,3 +723,65 @@ def generate_doc_qa(title: str, sections: list[dict[str, Any]]) -> list[dict[str
     except Exception as exc:
         _log_usage("doc_qa", False, err=f"{type(exc).__name__}: {exc}")
         return []
+
+
+def is_open_ended_prompt(prompt: str) -> bool:
+    """Detect blank or vague 'just analyze this for me' prompts that should trigger auto-discovery."""
+    import re as _re
+    p = (prompt or "").split("\n[내부 참고 정보]", 1)[0].strip()
+    if not p:
+        return True
+    if len(p) > 45:
+        return False
+    # If prompt mentions specific numbers, years, percentages, or comparison filters, treat as specific query
+    if _re.search(r"\d+|상위|하위|비교|추려|필터|만\s*보|제외|이상|이하|초과|미만|별\s|연도별|월별|지역별|국가별|품목별|예측|분류|군집", p):
+        return False
+    open_re = _re.compile(
+        r"알아서|정리해|요약해|분석해|뽑아|인사이트|특이|문제\s*있|이상한\s*거|핵심|볼\s*만한|뭐가\s*있|살펴봐|검토해|보고서",
+        _re.I,
+    )
+    return bool(open_re.search(p))
+
+
+def curate_auto_insights(
+    candidates: list[dict[str, Any]],
+    meta: dict[str, Any],
+) -> tuple[Any, bool]:
+    """Curate top 3-5 business-worthy findings from Python-verified candidates using 1 lightweight LLM call."""
+    from backend.schemas import AutoInsightCuration
+
+    if not candidates or not is_llm_available():
+        return None, False
+
+    sys_msg = (
+        "당신은 공공기관 실무 보고서 작성 전문가입니다. "
+        "Python이 실제 데이터에서 이미 계산·검증한 후보 발견 목록(`candidates`)을 받아, "
+        "엑셀만 봐서는 놓치기 쉬운 **보고서 가치가 가장 높은 핵심 발견 3~5건**을 선별해 AutoInsightCuration JSON으로 출력하십시오.\n"
+        "엄수 규칙:\n"
+        "1) 후보 목록에 없는 수치·항목명·배경 원인을 절대 지어내지 마십시오. 모든 숫자와 항목명은 입력된 `facts` 값만 그대로 인용하십시오.\n"
+        "2) `primary_candidate_id`: 실무 임팩트가 가장 큰 후보 1개의 `id`(예: `C1`)를 선택하십시오.\n"
+        "3) `insights`: 3~5건(후보가 적으면 후보 수만큼). 각 항목의 `badge`는 짧은 분류명(예: '적자 · 순위 역전', '기준선 급변', '시계열 이상', '효율 격차', '상위 편중'), "
+        "`headline`은 핵심 수치와 구체적 항목명이 들어간 1줄 제목(45자 이내), `detail`은 실무자가 바로 이해할 수 있는 간결한 근거 1~2문장.\n"
+        "4) `executive_summary`: 선별된 핵심 발견들을 엮은 공식 보고서용 요약 2~3문장(칭찬·감탄·추상적 권고 금지, 확정 수치 중심).\n"
+        "5) `suggested_followups`: 방금 발견된 구체적 항목명·시점·기준선을 바로 더 파고들 수 있는 자연스러운 한국어 후속 질문 3개.\n"
+        "6) 기술 용어(`z-score`, `DecisionTree`, `Pandas`, `열 2` 등)는 절대 쓰지 마십시오."
+    )
+    payload = {"dataset_meta": meta, "candidates": candidates[:10]}
+    try:
+        resp = _client().models.generate_content(
+            model=LLM_MODEL,
+            contents=json.dumps(payload, ensure_ascii=False),
+            config=types.GenerateContentConfig(
+                system_instruction=sys_msg,
+                response_mime_type="application/json",
+                response_schema=AutoInsightCuration,
+                temperature=0.15,
+                max_output_tokens=1200,
+            ),
+        )
+        _log_usage("curate_insights", True, resp=resp)
+        parsed = AutoInsightCuration.model_validate_json(resp.text)
+        return parsed, True
+    except Exception as exc:
+        _log_usage("curate_insights", False, err=f"{type(exc).__name__}: {exc}")
+        return None, False

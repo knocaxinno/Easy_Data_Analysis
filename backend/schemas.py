@@ -86,6 +86,20 @@ class ChartPayload(BaseModel):
     forecast_from_idx: Optional[int] = None
 
 
+class InsightItem(BaseModel):
+    badge: str
+    headline: str
+    detail: str
+
+
+class AutoInsightCuration(BaseModel):
+    title: str
+    primary_candidate_id: str = "C1"
+    insights: list[InsightItem] = Field(default_factory=list)
+    executive_summary: str
+    suggested_followups: list[str] = Field(default_factory=list)
+
+
 class AnalysisResult(BaseModel):
     schema_version: str = "1.0"
     status: Literal["ok", "clarify", "unsupported"] = "ok"
@@ -98,6 +112,8 @@ class AnalysisResult(BaseModel):
     chart: ChartPayload
     extra_charts: list[ChartPayload] = Field(default_factory=list)
     tables: list[ResultTable] = Field(default_factory=list)
+    insights: list[InsightItem] = Field(default_factory=list)
+    suggested_followups: list[str] = Field(default_factory=list)
     report_summary: str
     used_llm: bool = False
 

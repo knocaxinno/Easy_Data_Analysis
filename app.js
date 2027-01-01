@@ -863,11 +863,11 @@ function setupView(){
     : '';
   const promptSection=backendStatus.online
     ? '<section class="fabrix-section">'+
-        '<div class="fabrix-sec-head"><h2>직접 요청하기</h2>'+codeBox+'</div>'+
+        '<div class="fabrix-sec-head"><h2>직접 요청하기 <span style="font-weight:500;color:var(--muted);font-size:12.5px">(선택)</span></h2>'+codeBox+'</div>'+
         '<div class="prompt-box">'+
           '<div id="prompt-assistant-stage">'+renderPromptChatInner()+'</div>'+
           '<div class="prompt-input-row">'+
-            '<textarea id="prompt-input" class="prompt-textarea" rows="2" placeholder="예: 3년씩 묶어서 유독 튀는 나라들 찾아줘 (원하는 조건을 자유롭게 입력)">'+esc(state.prompt)+'</textarea>'+
+            '<textarea id="prompt-input" class="prompt-textarea" rows="2" placeholder="궁금한 조건이 있으면 자유롭게 입력하십시오. 비워두면 파일에서 핵심 발견을 자동으로 찾아드립니다.">'+esc(state.prompt)+'</textarea>'+
             '<div class="refine-btn-group">'+
               '<button type="button" class="secondary-button prompt-send-btn" data-action="refine-prompt">AI 다듬기</button>'+
               refineHelpTipHtml()+
@@ -878,29 +878,49 @@ function setupView(){
       '</section>'
     : '';
 
+  const isCustomAdvanced=(state.task&&state.task!=='comprehensive'&&state.task!=='text')||(state.model&&state.model!=='auto');
+  const autoHero=d.cols?.length
+    ? '<section class="auto-hero-card">'+
+        '<div class="auto-hero-head"><span class="pane-badge out">기본 자동 분석</span><strong>질문을 입력하지 않아도 핵심 발견을 자동으로 찾아 정리합니다</strong></div>'+
+        '<p>비율·순위 역전, 값이 급변하는 기준선, 시계열 급등락·격차, 상위 집중도, 평균 이탈 항목을 일괄 점검해 보고서용 핵심 3~5건을 선별합니다.</p>'+
+      '</section>'
+    : '';
+
+  const advancedSection='<details class="fold-box advanced-fold"'+(isCustomAdvanced?' open':'')+'>'+
+    '<summary><span>세부 분석 · 모델 직접 선택'+(isCustomAdvanced?' — '+esc(taskDefs[state.task]?.label||'')+' · '+esc(curModel.name):' (선택 사항)')+'</span></summary>'+
+    '<div class="fold-body">'+
+      '<div>'+
+        '<div class="fabrix-sec-head" style="margin-bottom:10px"><h2>무엇을 분석할까요?</h2></div>'+
+        '<div class="question-grid">'+tasks.map(t=>'<button type="button" class="q-card" data-action="pick-task" data-id="'+t+'" aria-pressed="'+(t===state.task)+'">'+
+          '<span class="tile-icon" aria-hidden="true">'+(taskIcons[t]||taskIcons.classify)+'</span>'+
+          '<strong>'+esc(taskDefs[t].label)+'</strong>'+
+          '<small>'+esc(taskDefs[t].sub)+'</small>'+
+        '</button>').join('')+'</div>'+
+      '</div>'+
+      '<div>'+
+        '<div class="fabrix-sec-head" style="margin-bottom:10px"><h2>모델</h2></div>'+
+        '<div class="setting-rows">'+
+          '<div class="setting-row"><span class="setting-label">AI 모델</span><div class="setting-control"><span class="dark-badge">추천</span>'+recPills+extraPills+moreToggleBtn+'</div></div>'+
+          '<div class="setting-row"><span class="setting-label">모델 버전</span><div class="setting-control">'+versionPills+'</div></div>'+
+          targetRow+
+        '</div>'+
+      '</div>'+
+    '</div>'+
+  '</details>';
+
+  const runSummaryText=isCustomAdvanced
+    ? esc(taskDefs[state.task]?.label||'')+' · '+esc(curModel.name)+' ('+esc(curVersion)+')'
+    : (d.cols?.length?'자동 핵심 분석 (요청 입력 시 조건 계산)':'문서 구조화 · 요약');
+
   return stepsBar('setup')+
     '<section class="card file-bar"><div class="file-info"><span class="ext-badge">'+esc(d.ext.toUpperCase())+'</span><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>'+esc(d.name||d.file)+'</strong><span class="kind-badge '+kind.cls+'">'+esc(kind.label)+'</span></div><small>'+esc(meta||'준비 완료')+'</small></div></div>'+
     '<div class="file-actions"><button type="button" class="secondary-button" data-action="view-source">미리보기</button></div>'+fileListFoldHtml(d)+'</section>'+
     tip+
-    '<section class="fabrix-section">'+
-      '<div class="fabrix-sec-head"><h2>무엇을 분석할까요?<span class="req-star">*</span></h2></div>'+
-      '<div class="question-grid">'+tasks.map(t=>'<button type="button" class="q-card" data-action="pick-task" data-id="'+t+'" aria-pressed="'+(t===state.task)+'">'+
-        '<span class="tile-icon" aria-hidden="true">'+(taskIcons[t]||taskIcons.classify)+'</span>'+
-        '<strong>'+esc(taskDefs[t].label)+'</strong>'+
-        '<small>'+esc(taskDefs[t].sub)+'</small>'+
-      '</button>').join('')+'</div>'+
-    '</section>'+
+    autoHero+
     promptSection+
-    '<section class="fabrix-section">'+
-      '<div class="fabrix-sec-head"><h2>모델<span class="req-star">*</span></h2></div>'+
-      '<div class="setting-rows">'+
-        '<div class="setting-row"><span class="setting-label">AI 모델<span class="req-star">*</span></span><div class="setting-control"><span class="dark-badge">추천</span>'+recPills+extraPills+moreToggleBtn+'</div></div>'+
-        '<div class="setting-row"><span class="setting-label">모델 버전<span class="req-star">*</span></span><div class="setting-control">'+versionPills+'</div></div>'+
-        targetRow+
-      '</div>'+
-    '</section>'+
+    advancedSection+
     '<div class="run-bar">'+
-      '<span class="run-summary"><span class="dark-badge">적용</span>'+esc(curModel.name)+' · '+esc(curVersion)+'</span>'+
+      '<span class="run-summary"><span class="dark-badge">적용</span>'+runSummaryText+'</span>'+
       '<div class="run-actions"><button type="button" class="secondary-button" data-action="go" data-id="home">이전</button><button type="button" class="primary-button big" data-action="run-demo">결과 보기</button></div>'+
     '</div>';
 }
@@ -1028,6 +1048,8 @@ function buildResultData(d){
       clarification:r.status==='clarify'||r.status==='unsupported'?(r.clarification||r.report_summary):'',
       extraCharts:r.extra_charts||[],
       extraTables:r.tables||[],
+      insights:Array.isArray(r.insights)?r.insights:[],
+      suggestedFollowups:Array.isArray(r.suggested_followups)?r.suggested_followups:[],
       colsTotal:r.metrics?.cols_total||(d.cols?.length||0),
       isReal:true,
       isCloudMl:true,
@@ -1311,14 +1333,33 @@ function resultsView(){
         ? '공개 기관 사례 기반 시연 수치입니다.'
         : '시연용 예시 결과입니다.';
 
+  const insightsHtml=(rep.insights?.length)
+    ? '<section class="card insights-box">'+
+        '<div class="insights-head"><h2>핵심 발견 사항 ('+rep.insights.length+'건)</h2><span class="snapshot-meta">데이터 자동 점검 결과</span></div>'+
+        '<div class="insights-list">'+rep.insights.map((it,idx)=>
+          '<div class="insight-row">'+
+            '<span class="insight-num">'+(idx+1)+'</span>'+
+            '<div class="insight-body">'+
+              '<div class="insight-title-line"><span class="tag gov">'+esc(it.badge||'핵심 발견')+'</span><strong>'+esc(it.headline||'')+'</strong></div>'+
+              (it.detail?'<p>'+esc(it.detail)+'</p>':'')+
+            '</div>'+
+          '</div>'
+        ).join('')+'</div>'+
+      '</section>'
+    : '';
+
   const canFollowup=backendStatus.online&&!state.caseRef&&Boolean(d.cols?.length);
   const historyPills=state.queryHistory.length
     ? '<div class="followup-history"><span class="prompt-chip-label">질의 이력</span>'+state.queryHistory.slice(-4).map((q,i)=>'<span class="followup-pill" title="'+esc(q)+'">'+(i+1)+'. '+esc(q)+'</span>').join('')+'</div>'
+    : '';
+  const suggestChips=(rep.suggestedFollowups?.length)
+    ? '<div class="followup-suggest"><span class="prompt-chip-label">이어서 확인해 볼 질문</span>'+rep.suggestedFollowups.slice(0,3).map(q=>'<button type="button" class="prompt-chip" data-action="use-followup-chip" data-text="'+esc(q)+'">'+esc(q)+'</button>').join('')+'</div>'
     : '';
   const followupCard=canFollowup
     ? '<section class="card followup-card">'+
         '<div class="followup-head"><h2>추가 질의 <span style="font-weight:500;color:var(--muted);font-size:12.5px">(현재 결과에서 이어서 묻기)</span></h2></div>'+
         historyPills+
+        suggestChips+
         '<div id="followup-refine-stage">'+renderFollowupRefineInner()+'</div>'+
         '<div class="prompt-input-row">'+
           '<textarea id="followup-input" class="prompt-textarea" rows="1" placeholder="예: 최근 5년(2021~2025)만 다시 뽑아줘 / 상위 5개 항목만 비교해줘">'+esc(state.followupInput)+'</textarea>'+
@@ -1335,6 +1376,7 @@ function resultsView(){
     '<div class="result-head"><div class="result-head-title"><h1>'+esc(rep.title)+'</h1>'+badges+'</div>'+topAction+'</div>'+
     fileBar+
     noticeBar+
+    insightsHtml+
     mainCard+
     followupCard+
     extraChartsHtml+
@@ -2764,7 +2806,10 @@ function buildFormalReportHtml(d,rep){
         '</tbody></table>'+
       '</header>'+
       '<section class="sec"><h2>1. 분석 개요 및 질의 조건</h2>'+querySectionHtml+noticeHtml+'</section>'+
-      '<section class="sec"><h2>2. 핵심 분석 요약 (Executive Summary)</h2><div class="exec-box">'+esc(rep.oneLine||'분석 결과 요약이 생성되었습니다.')+'</div>'+kpiHtml+'</section>'+
+      '<section class="sec"><h2>2. 핵심 분석 요약 (Executive Summary)</h2><div class="exec-box">'+esc(rep.oneLine||'분석 결과 요약이 생성되었습니다.')+'</div>'+
+        (rep.insights?.length?'<ul class="method-list" style="margin-top:10px">'+rep.insights.map(it=>'<li><strong>['+esc(it.badge||'발견')+'] '+esc(it.headline||'')+'</strong>'+(it.detail?' — '+esc(it.detail):'')+'</li>').join('')+'</ul>':'')+
+        kpiHtml+
+      '</section>'+
       '<section class="sec"><h2>3. 주요 분석 시각화</h2>'+
         '<figure class="chart-card"><figcaption>그림 3-1. '+esc(rep.title)+'</figcaption><div class="svg-wrap">'+mainChartSvg+'</div></figure>'+
         extraChartsBlock+
@@ -2829,6 +2874,11 @@ document.addEventListener('click',e=>{
     case 'use-prompt-chip':{
       const txt=b.dataset.text||'';
       if(txt)submitPromptRefine(txt,true);
+      break;
+    }
+    case 'use-followup-chip':{
+      const txt=b.dataset.text||'';
+      if(txt)runFollowup(txt);
       break;
     }
     case 'refine-prompt':submitPromptRefine(state.prompt,true);break;

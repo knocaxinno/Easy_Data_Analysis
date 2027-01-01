@@ -8,12 +8,13 @@
 
 - **호스팅**: Google Cloud Run (Python FastAPI 컨테이너, `asia-northeast3` 서울 리전)
   - 구 GitHub Pages 정적 사이트 비활성화, Cloud Run Custom URL로 단일화
-- **분석 엔진 이원화**:
-  1. **조건 질의·비교·가로형 표 분석**: 읽기 전용 Python(Pandas) AST 샌드박스 (`backend/query_engine.py`, 12초 타임아웃, 파일·네트워크·시스템 호출 차단)
-  2. **경량 ML 분석**: `LightGBM`, `XGBoost`, `Random Forest`, `Ridge`, `ARIMA/ETS`, `Isolation Forest + LOF`, `K-Means` 교차검증 비교 (`backend/ml_engine.py`)
-  3. **비정형 문서 구조화**: `HWPX`, `DOCX`, `PDF`, `HTML`, `TXT` → `KnowledgeDoc v1.0` 표준 `.md`/`.json` 변환 및 품질 게이트 점검 (`backend/doc_engine.py`)
+- **분석 엔진 구성**:
+  1. **자동 핵심 발견 분석 (기본 모드)**: 열 유형 자동 분류 후 5개 통계 탐지기(적자·순위 역전 및 비율 격차, 기준선 급변, 시계열 이상·두 지표 최대 격차, 상위 편중도, 평균 이탈 항목)로 핵심 후보를 계산하고 경량 LLM 1회 호출로 상위 3~5건 선별 (`backend/insight_engine.py`, `backend/llm_planner.py`)
+  2. **조건 질의·비교·가로형 표 분석**: 읽기 전용 Python(Pandas) AST 샌드박스 (`backend/query_engine.py`, 12초 타임아웃, 파일·네트워크·시스템 호출 차단)
+  3. **경량 ML 분석**: `LightGBM`, `XGBoost`, `Random Forest`, `Ridge`, `ARIMA/ETS`, `Isolation Forest + LOF`, `K-Means` 교차검증 비교 (`backend/ml_engine.py`)
+  4. **비정형 문서 구조화**: `HWPX`, `DOCX`, `PDF`, `HTML`, `TXT` → `KnowledgeDoc v1.0` 표준 `.md`/`.json` 변환 및 품질 게이트 점검 (`backend/doc_engine.py`)
 - **LLM 연동 (Vertex AI ADC · 경량 단일 모델)**:
-  - 전 단계 단일 모델 (`GEMINI_MODEL=gemini-3.5-flash-lite`): 작업 계획 분류, AI 요청 다듬기, Pandas 질의 코드 생성, 확정 수치 기반 요약, 문서 Q&A
+  - 전 단계 단일 모델 (`GEMINI_MODEL=gemini-3.5-flash-lite`): 작업 계획 분류, AI 요청 다듬기, 자동 핵심 발견 선별, Pandas 질의 코드 생성, 확정 수치 기반 요약, 문서 Q&A
   - 반복 호출 제어: 서버 LRU 캐시(200건), UI 연타·중복 차단 및 5턴 실행 유도
 
 ---
@@ -22,7 +23,15 @@
 
 ### 2027-01-01
 
-#### 1. 무클릭(0-Click) 자동 전처리 · 값 기반 자동 연결 · 단위 통일 · 무관한 다중 표 개별 분석
+#### 1. 기본 자동 핵심 분석 도입 및 설정 화면 단순화
+- **배경**: 질문을 구체적으로 작성하기 어려운 일반 실무자가 엑셀·CSV 파일을 올리고 요청을 비우거나 포괄적으로 입력("알아서 정리해줘" 등)해도, 6개 분석 유형을 직접 고르지 않고 실무 가치가 높은 핵심 발견을 자동으로 도출하도록 개선 요청.
+- **변경 내역**:
+  - `backend/insight_engine.py` 신설: 열 자동 분류 후 ① 적자·순위 역전 및 비율 격차, ② 기준선 급변 구간, ③ 시계열 이상 및 두 지표 최대 격차, ④ 상위 편중도, ⑤ 평균 이탈 항목 등 5개 규칙 기반 탐지기를 실행하고 단일·병합 표(`run_auto_discovery_analysis`) 및 분리 다중 표(`run_multi_auto_discovery_analysis`) 모두 지원.
+  - `backend/schemas.py`, `backend/llm_planner.py`, `backend/main.py`: 포괄 요청 판별(`is_open_ended_prompt`)과 검증 수치 기반 핵심 발견 선별(`curate_auto_insights`, `gemini-3.5-flash-lite` 1회 호출) 추가 및 `/api/analyze`, `/api/analyze-json`, `/api/analyze-multi` 기본 분기 연결.
+  - `app.js`, `styles.css`: 설정 화면 전면에 기본 자동 분석 안내와 선택형 `직접 요청하기`를 배치하고, 기존 6개 세부 분석·모델 선택은 접이식 `세부 분석 · 모델 직접 선택`으로 이동. 결과 화면과 A4 보고서에 번호형 핵심 발견(3~5건)과 클릭형 후속 질문 버튼을 추가.
+- **검증**: 로컬 문법·스키마·민감 정보 검사 통과 및 Cloud Run 배포 후 `/api/health` 정상 기동 확인.
+
+#### 2. 무클릭(0-Click) 자동 전처리 · 값 기반 자동 연결 · 단위 통일 · 무관한 다중 표 개별 분석
 - **배경**: 열 이름이 다르거나(`시도명`↔`지역`), 배수 단위가 다르거나(`천원`↔`백만원`), 공통 기준이 없는 CSV·Excel 여러 개를 올릴 때 사용자가 열을 직접 고르지 않고도 자동 전처리·안전 분기되도록 개선 요청.
 - **변경 내역**:
   - `backend/preprocess_engine.py` 신설 및 `POST /api/prepare-tables` 추가: 상단 제목줄·단위행·합계행 자동 정리, 명시된 동일 차원 배수 단위(`원/천원/백만원/억원`, `배럴/천배럴`, `톤/천톤`, `kWh/MWh` 등) 자동 환산, 셀 값 교집합·행정구역/연도 정규화(`서울특별시`→`서울`, `2025년`→`2025`) 기반 자동 열 연결 및 1:N 중복 키 선집계 구현.
@@ -30,7 +39,7 @@
   - 프론트엔드 `acceptFiles`, 설정 화면 1줄 자동 정리 요약 배너, 다중 표 미리보기, AI 다듬기 스키마 연동 (`app.js`).
 - **검증**: Cloud Run 라이브 환경에서 ① `시도명`↔`지역` 자동 연결 + `천원→백만원` 단위 통일 + 제목·합계행 제거, ② 무관한 표 2개 개별 분석(`공통 연결 기준이 없어 2개 파일을 각각 나누어 분석합니다`) 모두 정상 통과 확인.
 
-#### 2. `gemini-helium` 혼합 배치 제거 및 `gemini-3.5-flash-lite` 단일 모델 전환 (`86b2fc3`)
+#### 3. `gemini-helium` 혼합 배치 제거 및 `gemini-3.5-flash-lite` 단일 모델 전환 (`86b2fc3`)
 - **배경**: `gemini-helium`의 비용 대비 체감 품질 차이가 크지 않아 과금 절감을 위해 상위 모델 분리를 해제 요청.
 - **변경 내역**: Cloud Run 환경 변수에서 `GEMINI_SMART_MODEL`, `DAILY_SMART_REFINE_LIMIT`를 제거해 코드 재빌드 없이 전 단계를 `gemini-3.5-flash-lite` 단일 모델로 즉시 전환.
 - **검증**: `/api/health`에서 `llm_model`, `llm_smart_model` 모두 `gemini-3.5-flash-lite`로 단일화된 상태 확인.

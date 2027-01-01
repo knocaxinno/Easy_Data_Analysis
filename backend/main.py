@@ -10,15 +10,18 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from backend.doc_engine import HAS_DOCX, HAS_PDF, refine_document, refine_documents_bundle
+from backend.insight_engine import run_auto_discovery_analysis, run_multi_auto_discovery_analysis
 from backend.llm_planner import (
     DAILY_LIMIT,
     LLM_MODEL,
     LLM_SMART_MODEL,
     check_access_allowed,
+    curate_auto_insights,
     generate_doc_qa,
     generate_multi_query_code,
     generate_query_code,
     is_llm_available,
+    is_open_ended_prompt,
     plan_from_prompt,
     refine_user_prompt,
     summarize_analysis_result,
@@ -154,6 +157,30 @@ def _execute_tabular_pipeline(
     access_notice = ""
     llm_access_ok = False
 
+    def _run_discovery(active_plan: AnalysisPlan) -> AnalysisResult:
+        nonlocal used_llm, llm_access_ok, access_notice
+        c_fn = None
+        if is_llm_available():
+            if not llm_access_ok:
+                allowed, msg = check_access_allowed(access_code)
+                llm_access_ok = allowed
+                if not allowed and not access_notice:
+                    access_notice = msg
+            if llm_access_ok:
+                c_fn = curate_auto_insights
+        res = run_auto_discovery_analysis(df, active_plan, curate_fn=c_fn)
+        used_llm = used_llm or res.used_llm
+        return res
+
+    # Fast path: blank or vague open-ended request with default task -> 4-step auto-discovery
+    if norm_task == "comprehensive" and is_open_ended_prompt(prompt):
+        result = _run_discovery(plan)
+        result.used_llm = used_llm
+        notices = [n for n in [plan.inference_note, access_notice] if n and n.strip()]
+        if notices:
+            result.metrics["notice"] = " / ".join(notices)
+        return result
+
     if prompt.strip():
         if is_llm_available():
             allowed, msg = check_access_allowed(access_code)
@@ -166,15 +193,15 @@ def _execute_tabular_pipeline(
             else:
                 access_notice = msg
         else:
-            access_notice = "Gemini 연동이 설정되지 않아 자동 ML 모드로 실행했습니다."
+            access_notice = "Gemini 연동이 설정되지 않아 자동 분석 모드로 실행했습니다."
 
     if plan.status in ("clarify", "unsupported"):
         if len(df) >= 2 and len(df.columns) >= 1:
             reason = (plan.clarification or "").strip()
             fallback_note = (
-                f"추론·대체 실행: {reason} → 파일에 존재하는 전체 열 기준으로 종합 분석을 자동 실행했습니다."
+                f"추론·대체 실행: {reason} → 파일 전체 자동 핵심 분석으로 정리했습니다."
                 if reason
-                else "지시문과 정확히 일치하는 열이 없어 파일 전체 열 기준 종합 분석으로 대체 실행했습니다."
+                else "지시문과 정확히 일치하는 열이 없어 파일 전체 자동 핵심 분석으로 정리했습니다."
             )
             plan = AnalysisPlan(
                 data_type="tabular",
@@ -202,6 +229,7 @@ def _execute_tabular_pipeline(
             )
 
     result: AnalysisResult | None = None
+    ran_discovery = False
     if plan.analysis.task == "query" and prompt.strip() and is_llm_available():
         last_err = ""
         for attempt in range(2):
@@ -224,20 +252,25 @@ def _execute_tabular_pipeline(
                 last_err = f"{type(exc).__name__}: {exc}"
         if result is None:
             print(f"[QUERY_FALLBACK] err={last_err}", flush=True)
-            fallback_msg = "복잡한 조건 계산을 마무리하지 못해 전체 데이터 종합 분석으로 대신 정리했습니다. 조건을 나누어 다시 요청해 보실 수 있습니다."
+            fallback_msg = "복잡한 조건 계산을 마무리하지 못해 파일 전체 자동 핵심 분석으로 대신 정리했습니다. 조건을 나누어 다시 요청해 보실 수 있습니다."
             plan.analysis.task = "comprehensive"
             plan.inference_note = f"{plan.inference_note} / {fallback_msg}" if plan.inference_note else fallback_msg
 
     if result is None:
-        try:
-            result = run_tabular_analysis(df, plan)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"모델 학습 중 오류가 발생했습니다: {exc}") from exc
+        if plan.analysis.task == "comprehensive":
+            result = _run_discovery(plan)
+            ran_discovery = True
+        else:
+            try:
+                result = run_tabular_analysis(df, plan)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"모델 학습 중 오류가 발생했습니다: {exc}") from exc
 
     should_summarize = (
-        result.status == "ok"
+        not ran_discovery
+        and result.status == "ok"
         and plan.output.include_report_summary
         and is_llm_available()
         and (
@@ -382,7 +415,8 @@ async def api_analyze_multi(req: MultiTableAnalyzeRequest) -> AnalysisResult:
 
     result: AnalysisResult | None = None
     used_llm = False
-    if req.prompt.strip() and is_llm_available():
+    open_ended = is_open_ended_prompt(req.prompt)
+    if not open_ended and req.prompt.strip() and is_llm_available():
         allowed, _ = check_access_allowed(req.access_code)
         if allowed:
             dfs_map = {fn: df for fn, df in loaded}
@@ -405,14 +439,23 @@ async def api_analyze_multi(req: MultiTableAnalyzeRequest) -> AnalysisResult:
                 print(f"[MULTI_QUERY_FALLBACK] err={last_err}", flush=True)
 
     if result is None:
-        result = run_separate_tables_summary(loaded, plan)
+        c_fn = None
         if is_llm_available():
             allowed, _ = check_access_allowed(req.access_code)
             if allowed:
-                summary_text, summarized = summarize_analysis_result(req.prompt, result)
-                if summarized:
-                    result.report_summary = summary_text
-                    used_llm = True
+                c_fn = curate_auto_insights
+        result = run_multi_auto_discovery_analysis(loaded, plan, curate_fn=c_fn)
+        if result is not None:
+            used_llm = used_llm or result.used_llm
+        else:
+            result = run_separate_tables_summary(loaded, plan)
+            if is_llm_available():
+                allowed, _ = check_access_allowed(req.access_code)
+                if allowed:
+                    summary_text, summarized = summarize_analysis_result(req.prompt, result)
+                    if summarized:
+                        result.report_summary = summary_text
+                        used_llm = True
 
     result.used_llm = used_llm
     return result
