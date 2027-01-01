@@ -4,7 +4,7 @@
 
 ---
 
-## 현재 운영 아키텍처 요약 (2026-12-31 기준)
+## 현재 운영 아키텍처 요약 (2027-01-01 기준)
 
 - **호스팅**: Google Cloud Run (Python FastAPI 컨테이너, `asia-northeast3` 서울 리전)
   - 구 GitHub Pages 정적 사이트 비활성화, Cloud Run Custom URL로 단일화
@@ -12,14 +12,20 @@
   1. **조건 질의·비교·가로형 표 분석**: 읽기 전용 Python(Pandas) AST 샌드박스 (`backend/query_engine.py`, 12초 타임아웃, 파일·네트워크·시스템 호출 차단)
   2. **경량 ML 분석**: `LightGBM`, `XGBoost`, `Random Forest`, `Ridge`, `ARIMA/ETS`, `Isolation Forest + LOF`, `K-Means` 교차검증 비교 (`backend/ml_engine.py`)
   3. **비정형 문서 구조화**: `HWPX`, `DOCX`, `PDF`, `HTML`, `TXT` → `KnowledgeDoc v1.0` 표준 `.md`/`.json` 변환 및 품질 게이트 점검 (`backend/doc_engine.py`)
-- **LLM 연동 (Vertex AI ADC · 단계별 혼합 배치)**:
-  - 경량 단계 (`GEMINI_MODEL=gemini-3.5-flash-lite`): 작업 계획 분류, 확정 수치 기반 보고서 요약, 문서 Q&A
-  - 상위 단계 (`GEMINI_SMART_MODEL=gemini-helium`, `thinking_level=LOW`): AI 지시문 정제, Pandas 질의 코드 생성 *(실패 시 자동 경량 폴백)*
-  - 반복 호출 제어: 서버 LRU 캐시(200건), 일일 상위 정제 한도 초과 시 조용한 경량 전환, UI 연타·중복 차단 및 5턴 실행 유도
+- **LLM 연동 (Vertex AI ADC · 경량 단일 모델)**:
+  - 전 단계 단일 모델 (`GEMINI_MODEL=gemini-3.5-flash-lite`): 작업 계획 분류, AI 요청 다듬기, Pandas 질의 코드 생성, 확정 수치 기반 요약, 문서 Q&A
+  - 반복 호출 제어: 서버 LRU 캐시(200건), UI 연타·중복 차단 및 5턴 실행 유도
 
 ---
 
 ## 상세 작업 이력 (최신순)
+
+### 2027-01-01
+
+#### 1. `gemini-helium` 혼합 배치 제거 및 `gemini-3.5-flash-lite` 단일 모델 전환
+- **배경**: `gemini-helium`의 비용 대비 체감 품질 차이가 크지 않아 과금 절감을 위해 상위 모델 분리를 해제 요청.
+- **변경 내역**: Cloud Run 환경 변수에서 `GEMINI_SMART_MODEL`, `DAILY_SMART_REFINE_LIMIT`를 제거해 코드 재빌드 없이 전 단계를 `gemini-3.5-flash-lite` 단일 모델로 즉시 전환.
+- **검증**: `/api/health`에서 `llm_model`, `llm_smart_model` 모두 `gemini-3.5-flash-lite`로 단일화된 상태 확인.
 
 ### 2026-12-31
 
